@@ -6,7 +6,8 @@ A personal, noise-free charting page: candles, chosen indicators, a local watchl
 
 ## Data
 - Crypto: Binance public API (Bybit as a fallback), no key needed. Tickers like `BTCUSDT` or just `BTC`.
-- US stocks: [Twelve Data](https://twelvedata.com/register) free key (800 requests a day), pasted into ⚙ Settings. The key stays in your browser's localStorage.
+- US stocks with pre- and post-market: Yahoo through your own free Cloudflare Worker, see [worker/README.md](worker/README.md). Pre-market is shaded orange and post-market blue on 15m and 1H; the watchlist marks PRE/POST prices.
+- US stocks without the worker: [Twelve Data](https://twelvedata.com/register) free key (800 requests a day), pasted into ⚙ Settings. The key stays in your browser's localStorage.
 
 ## Features
 - Timeframes 15m, 1H, 4H, 1D, 1W, 1M.
