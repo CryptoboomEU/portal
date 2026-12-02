@@ -124,6 +124,7 @@ details.api pre{background:#0a0d11;border:1px solid var(--line);border-radius:6p
     <label>Bollinger period<input id="s_bbp" type="number" min="2" max="200"></label>
     <label>Bollinger σ<input id="s_bbk" type="number" min="0.5" max="5" step="0.1"></label>
     <label>RSI<input id="s_rsi" type="number" min="2" max="100"></label>
+    <label>Stochastic (%K, smooth, %D)<input id="s_stoch" placeholder="14,3,3"></label>
     <label>MACD (fast, slow, signal)<input id="s_macd" placeholder="12,26,9"></label>
     <div class="btns"><button class="btn g" value="cancel">Cancel</button><button class="btn" value="ok" id="s_ok">Save</button></div>
   </form>
@@ -144,6 +145,7 @@ details.api pre{background:#0a0d11;border:1px solid var(--line);border-radius:6p
   ta.macd(x,12,26,9) → {macd, signal, hist}
   ta.bb(x,20,2) → {mid, upper, lower}
   ta.atr(n)  ta.highest(x,n) ta.lowest(x,n)
+  ta.stoch(14,3,3) → {k, d}
   ta.change(x,n) → x[i]-x[i-n]   ta.roc(x,n) → % change
   ta.crossover(a,b) ta.crossunder(a,b) → true/false array (b can be a number)
 
@@ -171,8 +173,8 @@ const store = {
   set(k, v){ try{ localStorage.setItem('tp_'+k, JSON.stringify(v)); }catch(e){} }
 };
 const TFS = [['15m','15m','15min'],['1H','1h','1h'],['4H','4h','4h'],['1D','1d','1day'],['1W','1w','1week'],['1M','1M','1month']];
-const INDS = [['vol','Volume'],['sma1','SMA'],['sma2','SMA'],['ema','EMA'],['bb','BB'],['rsi','RSI'],['macd','MACD']];
-const DEF_P = {key:'', sma1:50, sma2:200, ema:20, bbp:20, bbk:2, rsi:14, macd:[12,26,9]};
+const INDS = [['vol','Volume'],['sma1','SMA'],['sma2','SMA'],['ema','EMA'],['bb','BB'],['rsi','RSI'],['stoch','Stoch'],['macd','MACD']];
+const DEF_P = {key:'', sma1:50, sma2:200, ema:20, bbp:20, bbk:2, rsi:14, macd:[12,26,9], stoch:[14,3,3]};
 const CRYPTO_BASES = new Set('BTC ETH SOL BNB XRP DOGE ADA TON AVAX LINK DOT LTC TRX SUI PEPE SHIB NEAR APT ARB OP UNI ATOM XLM BCH ETC FIL HBAR INJ TIA WIF'.split(' '));
 
 let S = {
@@ -242,6 +244,9 @@ function rsi(v,p){ const o=new Array(v.length).fill(null); let g=0,l=0;
     if(i<=p){ g+=G; l+=L; if(i===p){ g/=p; l/=p; o[i]=l===0?100:100-100/(1+g/l); } }
     else { g=(g*(p-1)+G)/p; l=(l*(p-1)+L)/p; o[i]=l===0?100:100-100/(1+g/l); } }
   return o; }
+function stoch(B,k,sk,d){ const raw=B.map((b,i)=>{ if(i<k-1) return null; let hi=-Infinity, lo=Infinity; for(let j=i-k+1;j<=i;j++){ hi=Math.max(hi,B[j].high); lo=Math.min(lo,B[j].low); } return hi===lo?50:(b.close-lo)/(hi-lo)*100; });
+  const sm=(v,p)=>{ const o=new Array(v.length).fill(null); for(let i=0;i<v.length;i++){ if(i<p-1) continue; let s=0, ok=true; for(let j=i-p+1;j<=i;j++){ if(v[j]==null){ok=false;break;} s+=v[j]; } if(ok) o[i]=s/p; } return o; };
+  const K=sm(raw,sk); return {k:K, d:sm(K,d)}; }
 function macd(v,f,s,sg){ const a=ema(v,f), b=ema(v,s), m=v.map((_,i)=>a[i]!=null&&b[i]!=null?a[i]-b[i]:null), sig=ema(m,sg);
   return {m, sig, h:m.map((x,i)=>x!=null&&sig[i]!=null?x-sig[i]:null)}; }
 function stdev(v,p){ const m=sma(v,p); return v.map((_,i)=>{ if(m[i]==null) return null; let q=0; for(let j=i-p+1;j<=i;j++) q+=(v[j]-m[i])**2; return Math.sqrt(q/p); }); }
@@ -251,6 +256,7 @@ function makeTA(B){
   const at=(b,i)=>typeof b==='number'?b:b[i];
   return {
     sma, ema, rsi, stdev,
+    stoch:(k=14,s=3,d=3)=>stoch(B,k,s,d),
     macd:(v,f=12,s=26,g=9)=>{ const m=macd(v,f,s,g); return {macd:m.m, signal:m.sig, hist:m.h}; },
     bb:(v,p=20,k=2)=>{ const b=bb(v,p,k); return {mid:b.m, upper:b.up, lower:b.lo}; },
     highest:(v,n)=>win(v,n,Math.max), lowest:(v,n)=>win(v,n,Math.min),
@@ -310,6 +316,8 @@ function build(){
   let pane = 1;
   if (S.ind.rsi){ ser.rsi = chart.addSeries(LW.LineSeries, line('#b39ddb',1.5,{lastValueVisible:true, priceFormat:{type:'price',precision:1,minMove:0.1}}), pane++);
     ser.rsi.createPriceLine({price:70,color:'#4a5562',lineStyle:2,lineWidth:1,axisLabelVisible:false}); ser.rsi.createPriceLine({price:30,color:'#4a5562',lineStyle:2,lineWidth:1,axisLabelVisible:false}); }
+  if (S.ind.stoch){ ser.sk = chart.addSeries(LW.LineSeries, line(css('--ema'),1.5,{lastValueVisible:true, priceFormat:{type:'price',precision:1,minMove:0.1}}), pane); ser.sd = chart.addSeries(LW.LineSeries, line('#ff9f43'), pane); pane++;
+    ser.sk.createPriceLine({price:80,color:'#4a5562',lineStyle:2,lineWidth:1,axisLabelVisible:false}); ser.sk.createPriceLine({price:20,color:'#4a5562',lineStyle:2,lineWidth:1,axisLabelVisible:false}); }
   if (S.ind.macd){ ser.mh = chart.addSeries(LW.HistogramSeries,{priceLineVisible:false,lastValueVisible:false}, pane); ser.mm = chart.addSeries(LW.LineSeries,line(css('--ema')),pane); ser.ms = chart.addSeries(LW.LineSeries,line('#ff9f43'),pane); pane++; }
   mk = LW.createSeriesMarkers(ser.c, []);
   stretch();
@@ -356,6 +364,7 @@ function setData(fit){
   if (ser.ema) ser.ema.setData(pts(bars, ema(v,P.ema)));
   if (ser.bbu){ const b=bb(v,P.bbp,P.bbk); ser.bbu.setData(pts(bars,b.up)); ser.bbm.setData(pts(bars,b.m)); ser.bbl.setData(pts(bars,b.lo)); }
   if (ser.rsi) ser.rsi.setData(pts(bars, rsi(v,P.rsi)));
+  if (ser.sk){ const st=stoch(bars,...P.stoch); ser.sk.setData(pts(bars,st.k)); ser.sd.setData(pts(bars,st.d)); }
   if (ser.mm){ const m=macd(v,...P.macd); ser.mm.setData(pts(bars,m.m)); ser.ms.setData(pts(bars,m.sig));
     ser.mh.setData(bars.map((b,i)=>m.h[i]==null?null:{time:b.time,value:m.h[i],color:m.h[i]>=0?up+'99':dn+'99'}).filter(Boolean)); }
   renderCustom();
@@ -374,6 +383,7 @@ function legend(i){
   if (S.ind.sma2) add(1,'SMA'+P.sma2, sma(v,P.sma2), css('--sma2'));
   if (S.ind.ema) add(1,'EMA'+P.ema, ema(v,P.ema), css('--ema'));
   if (S.ind.rsi) add(1,'RSI'+P.rsi, rsi(v,P.rsi), '#b39ddb');
+  if (S.ind.stoch){ const st=stoch(bars,...P.stoch); add(1,'Stoch %K', st.k, css('--ema')); add(1,'%D', st.d, '#ff9f43'); }
   L.innerHTML = `<div class="t">${esc(S.sym)} <span class="s">${esc(S.tf)} · ${isCrypto(S.sym)?'Binance':'Twelve Data'}</span></div>
     <div>O ${fmt(b.open)} H ${fmt(b.high)} L ${fmt(b.low)} C <span class="${cls}">${fmt(b.close)} (${ch>=0?'+':''}${ch.toFixed(2)}%)</span> <span class="s">V ${fmtV(b.volume)}</span></div>
     <div class="s">${tags.join(' &nbsp;')}</div>${statsHTML()}`;
@@ -457,16 +467,16 @@ $('f').onsubmit = e => { e.preventDefault(); const s=norm($('q').value); if(s){ 
 $('star').onclick = () => { if (S.wl.includes(S.sym)) S.wl=S.wl.filter(s=>s!==S.sym); else { S.wl.push(S.sym); quotesCrypto(); quotesStocks(); } save(); renderWL(); syncUI(); };
 function openSettings(){
   const P=S.p; $('s_key').value=P.key; $('s_sma1').value=P.sma1; $('s_sma2').value=P.sma2; $('s_ema').value=P.ema;
-  $('s_bbp').value=P.bbp; $('s_bbk').value=P.bbk; $('s_rsi').value=P.rsi; $('s_macd').value=P.macd.join(',');
+  $('s_bbp').value=P.bbp; $('s_bbk').value=P.bbk; $('s_rsi').value=P.rsi; $('s_macd').value=P.macd.join(','); $('s_stoch').value=P.stoch.join(',');
   $('dlg').showModal();
 }
 $('gear').onclick = openSettings;
 $('dlg').addEventListener('close', () => {
   if ($('dlg').returnValue !== 'ok') return;
   const n=(id,d)=>{ const x=+$(id).value; return x>0?x:d; }, P=S.p;
-  const m=$('s_macd').value.split(',').map(Number);
+  const m=$('s_macd').value.split(',').map(Number), so=$('s_stoch').value.split(',').map(Number);
   S.p = {key:$('s_key').value.trim(), sma1:Math.round(n('s_sma1',P.sma1)), sma2:Math.round(n('s_sma2',P.sma2)), ema:Math.round(n('s_ema',P.ema)),
-    bbp:Math.round(n('s_bbp',P.bbp)), bbk:n('s_bbk',P.bbk), rsi:Math.round(n('s_rsi',P.rsi)), macd:m.length===3&&m.every(x=>x>0)?m.map(Math.round):P.macd};
+    bbp:Math.round(n('s_bbp',P.bbp)), bbk:n('s_bbk',P.bbk), rsi:Math.round(n('s_rsi',P.rsi)), macd:m.length===3&&m.every(x=>x>0)?m.map(Math.round):P.macd, stoch:so.length===3&&so.every(x=>x>0)?so.map(Math.round):P.stoch};
   save(); load(); quotesStocks();
 });
 document.addEventListener('keydown', e => { if (e.key==='/' && document.activeElement.tagName!=='INPUT'){ e.preventDefault(); $('q').select(); } });
