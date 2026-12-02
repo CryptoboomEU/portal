@@ -159,6 +159,9 @@ aside h2 button{margin-left:auto;background:none;border:0;color:var(--mute);curs
 aside h2 button:hover{color:var(--ink)}
 #tdUse{font-size:11px;color:var(--mute);padding:10px 12px;border-top:1px solid var(--line);margin-top:6px}
 #tdUse.dn{color:var(--down)}
+.row .xt{display:block;font-style:normal;font-size:9px;line-height:1;color:var(--sma1);text-align:right;text-transform:uppercase;letter-spacing:.3px}
+label.ck{display:flex;align-items:center;gap:8px}
+label.ck input{width:auto;margin:0}
 #dtb{position:absolute;left:0;top:0;bottom:0;width:42px;display:flex;flex-direction:column;align-items:center;gap:2px;padding:6px 0;background:var(--panel);border-right:1px solid var(--line);z-index:5;overflow-y:auto;overflow-x:hidden;scrollbar-width:none}
 #wrap #screens{left:42px}
 .tb{width:34px;height:32px;flex:none;display:grid;place-items:center;background:none;border:0;border-radius:6px;color:var(--mute);cursor:pointer;padding:0}
@@ -218,6 +221,9 @@ body:not(.drawmode) .dl .hitf{pointer-events:all;cursor:move}
     <h3>Settings</h3>
     <label class="k">Twelve Data API key (for US stocks)<span class="kw"><input id="s_key" type="password" placeholder="paste key" autocomplete="off" spellcheck="false"><button type="button" class="eye" id="s_eye" title="Show key" aria-label="Show key">👁</button></span></label>
     <p>Free tier: 800 requests a day, 8 a minute. Get one at <a href="https://twelvedata.com/register" target="_blank" rel="noopener">twelvedata.com/register</a>. Crypto needs no key.</p>
+    <label class="k">Yahoo proxy URL (pre/post market, no daily limit)<input id="s_proxy" placeholder="https://….workers.dev" autocomplete="off" spellcheck="false"></label>
+    <p>Your own free Cloudflare Worker, see <a href="https://github.com/CryptoboomEU/portal/blob/main/worker/README.md" target="_blank" rel="noopener">setup</a>. When set, stocks load from Yahoo and the Twelve Data key is not used.</p>
+    <label class="k ck"><input id="s_ext" type="checkbox"> Pre- and post-market candles on intraday charts (needs the proxy)</label>
     <label>SMA 1<input id="s_sma1" type="number" min="2" max="500"></label>
     <label>SMA 2<input id="s_sma2" type="number" min="2" max="500"></label>
     <label>EMA<input id="s_ema" type="number" min="2" max="500"></label>
@@ -275,7 +281,7 @@ const store = {
 const TFS = [['15m','15m','15min'],['1H','1h','1h'],['4H','4h','4h'],['1D','1d','1day'],['1W','1w','1week'],['1M','1M','1month']];
 const INDS = [['vol','Volume'],['sma1','SMA'],['sma2','SMA'],['ema','EMA'],['bb','BB'],['rsi','RSI'],['stoch','Stoch'],['macd','MACD']];
 const PANE_IND = ['rsi','stoch','macd'];
-const DEF_P = {key:'', sma1:50, sma2:200, ema:20, bbp:20, bbk:2, rsi:14, macd:[12,26,9], stoch:[14,3,3]};
+const DEF_P = {proxy:'', ext:true, key:'', sma1:50, sma2:200, ema:20, bbp:20, bbk:2, rsi:14, macd:[12,26,9], stoch:[14,3,3]};
 const CRYPTO_BASES = new Set('BTC ETH SOL BNB XRP DOGE ADA TON AVAX LINK DOT LTC TRX SUI PEPE SHIB NEAR APT ARB OP UNI ATOM XLM BCH ETC FIL HBAR INJ TIA WIF'.split(' '));
 const MAXN = 5;
 /* Default screens: a triple-screen style set, then two more */
@@ -345,6 +351,7 @@ async function fetchBars(sym, tf){
     catch(e){ try{ return await bybitBars(sym, tf); }catch(e2){ if (e.net && e2.net) throw e; throw e.net ? e2 : e; } }
     return k.map(r=>({time:Math.floor(r[0]/1000), open:+r[1], high:+r[2], low:+r[3], close:+r[4], volume:+r[5]}));
   }
+  if (useYahoo()) return yahooBars(sym, tf);
   if (!S.p.key) { const e = new Error('nokey'); e.nokey = true; throw e; }
   const j = await tdFetch(`https://api.twelvedata.com/time_series?symbol=${encodeURIComponent(sym)}&interval=${t[2]}&outputsize=5000&apikey=${encodeURIComponent(S.p.key)}`, 1);
   if (j.status === 'error') throw new Error(j.message || 'Twelve Data error');
@@ -354,6 +361,37 @@ async function fetchBars(sym, tf){
     open:+v.open, high:+v.high, low:+v.low, close:+v.close, volume:+(v.volume||0)
   }));
 }
+/* ---------- Yahoo through the user's own Cloudflare Worker (extended hours, no daily limit) ---------- */
+const useYahoo = () => !!S.p.proxy;
+const extOn = () => useYahoo() && S.p.ext !== false;
+const nyOffC = {};
+function nyOff(t){ const d=Math.floor(t/86400); if (nyOffC[d]==null){ const p=new Intl.DateTimeFormat('en-US',{timeZone:'America/New_York',hour:'numeric',hourCycle:'h23'}).formatToParts(new Date((d*86400+43200)*1000)); nyOffC[d]=(+p.find(x=>x.type==='hour').value-12)*3600; } return nyOffC[d]; }
+const Y_TF = {'15m':['15m','60d'],'1H':['60m','730d'],'4H':['60m','730d'],'1D':['1d','10y'],'1W':['1wk','max'],'1M':['1mo','max']};
+async function yahooGet(sym, iv, range, pre){
+  const j = await getJSON(`${S.p.proxy}/chart/${encodeURIComponent(sym.replace(/\./g,'-'))}?interval=${iv}&range=${range}${pre?'&includePrePost=true':''}`);
+  const r = j && j.chart && j.chart.result && j.chart.result[0];
+  if (!r) throw new Error((j && j.chart && j.chart.error && j.chart.error.description) || 'Yahoo: no data for '+sym);
+  return r;
+}
+async function yahooBars(sym, tf){
+  const [iv, range] = Y_TF[tf], intr = /m$/.test(iv);
+  const r = await yahooGet(sym, iv, range, intr && extOn());
+  const ts = r.timestamp||[], q = (r.indicators.quote||[])[0]||{}, off = r.meta.gmtoffset||0, out = [];
+  for (let i=0;i<ts.length;i++){
+    if (q.open[i]==null || q.close[i]==null) continue;
+    const t = ts[i], b = {open:q.open[i], high:q.high[i], low:q.low[i], close:q.close[i], volume:q.volume[i]||0};
+    if (intr){ const lt = t + nyOff(t), m = (lt % 86400) / 60; b.time = lt; if (m < 570) b.ext = 'pre'; else if (m >= 960) b.ext = 'post'; }
+    else b.time = new Date((t+off)*1000).toISOString().slice(0,10);
+    if (out.length && out[out.length-1].time === b.time) out[out.length-1] = b; else out.push(b);
+  }
+  if (tf !== '4H') return out;
+  const agg = []; let cur = null, key = null;
+  for (const b of out){ const k = Math.floor(b.time/14400);
+    if (k !== key){ key = k; cur = Object.assign({}, b, {time:k*14400}); agg.push(cur); }
+    else { cur.high = Math.max(cur.high, b.high); cur.low = Math.min(cur.low, b.low); cur.close = b.close; cur.volume += b.volume; if (cur.ext !== b.ext) cur.ext = undefined; } }
+  return agg;
+}
+
 /* ---------- Twelve Data budget: per-minute limiter + daily counter ---------- */
 const TD_PER_MIN = 7, TD_DAY = 800;
 let tdLog = store.get('tdlog',[]), tdTimer = null; const tdQueue = [];
@@ -373,7 +411,7 @@ function tdPump(){
   renderUsage();
 }
 function renderUsage(){
-  const el=$('tdUse'); if(!el) return;
+  const el=$('tdUse'); if(!el) return; el.hidden=useYahoo(); if (useYahoo()) return;
   const n=tdUsed(), wait=tdQueue.length;
   el.textContent = 'Twelve Data today: '+n+' / '+TD_DAY+' credits (this browser)'+(wait?' · waiting for the per-minute limit…':'');
   el.className = n>TD_DAY*0.8 ? 'dn' : '';
@@ -381,7 +419,7 @@ function renderUsage(){
 
 /* US market hours (New York time), so closed-market data is not refetched */
 function nyNow(){ const p=Object.fromEntries(new Intl.DateTimeFormat('en-US',{timeZone:'America/New_York',weekday:'short',hour:'numeric',minute:'numeric',hour12:false}).formatToParts(new Date()).map(x=>[x.type,x.value])); return {wd:p.weekday, m:(+p.hour%24)*60+(+p.minute)}; }
-function marketOpen(){ const n=nyNow(); return !/Sat|Sun/.test(n.wd) && n.m>=9*60+30 && n.m<16*60+5; }
+function marketOpen(){ const n=nyNow(), x=extOn(); return !/Sat|Sun/.test(n.wd) && n.m>=(x?240:570) && n.m<(x?1205:965); }
 
 /* candle cache: memory + localStorage for stocks; screens with the same ticker and timeframe share one request */
 const TTL = {'15m':60e3,'1H':120e3,'4H':300e3,'1D':300e3,'1W':1800e3,'1M':3600e3};
@@ -401,7 +439,7 @@ function fresh(c, sym, tf){
   return false;
 }
 function loadBars(sym, tf){
-  const k = sym+'|'+tf, c = cacheGet(k);
+  const k = sym+'|'+tf+(isCrypto(sym)?'':useYahoo()?(extOn()?'|ye':'|y'):''), c = cacheGet(k);
   if (fresh(c, sym, tf)) return Promise.resolve(c.bars);
   if (!inflight.has(k)){ const p = fetchBars(sym, tf).then(b=>{ cachePut(k, b, !isCrypto(sym)); return b; }).finally(()=>inflight.delete(k)); inflight.set(k, p); }
   return inflight.get(k);
@@ -508,6 +546,9 @@ class Screen {
       crosshair:{mode:LW.CrosshairMode.Normal}
     });
     const ser=this.ser;
+    if (!isCrypto(S.sym) && (tf==='15m'||tf==='1H')){ /* pre/post market background */
+      const bg = c => chart.addSeries(LW.AreaSeries, {priceScaleId:'sess', topColor:c, bottomColor:c, lineVisible:false, lineWidth:1, lineColor:'rgba(0,0,0,0)', priceLineVisible:false, lastValueVisible:false, crosshairMarkerVisible:false, autoscaleInfoProvider:()=>({priceRange:{minValue:0, maxValue:1}})});
+      ser.pre = bg('#f5a62318'); ser.post = bg('#4c8dff18'); chart.priceScale('sess').applyOptions({scaleMargins:{top:0,bottom:0}, visible:false}); }
     ser.c = chart.addSeries(LW.CandlestickSeries, {upColor:up, downColor:dn, borderVisible:false, wickUpColor:up, wickDownColor:dn});
     ser.c.priceScale().applyOptions({scaleMargins:{top:0.1, bottom: ind.vol?0.22:0.06}});
     const line = (color, w=1.5, extra={}) => Object.assign({color, lineWidth:w, priceLineVisible:false, lastValueVisible:false, crosshairMarkerVisible:false}, extra);
@@ -580,6 +621,7 @@ class Screen {
     { const tn=this.tn, df=[]; for(let i=Math.max(1,tn.length-21);i<tn.length;i++) df.push(tn[i]-tn[i-1]); df.sort((a,b)=>a-b); this.tstep=df[df.length>>1]||86400; }
     this.dl.sig='';
     ser.c.setData(bars.map(({time,open,high,low,close})=>({time,open,high,low,close})));
+    if (ser.pre){ const sd=k=>bars.map(b=>({time:b.time, value:b.ext===k?1:0})); ser.pre.setData(sd('pre')); ser.post.setData(sd('post')); }
     if (ser.vol) ser.vol.setData(bars.map(b=>({time:b.time, value:b.volume, color:(b.close>=b.open?up:dn)+'55'})));
     if (ser.sma1) ser.sma1.setData(pts(bars, sma(v,P.sma1)));
     if (ser.sma2) ser.sma2.setData(pts(bars, sma(v,P.sma2)));
@@ -647,7 +689,7 @@ class Screen {
     if (ind.ema) add('EMA'+P.ema, ema(v,P.ema), css('--ema'));
     if (ind.rsi) add('RSI'+P.rsi, rsi(v,P.rsi), '#b39ddb');
     if (ind.stoch){ const st=stoch(bars,...P.stoch); add('Stoch %K', st.k, css('--ema')); add('%D', st.d, '#ff9f43'); }
-    L.innerHTML = `<div class="t">${esc(S.sym)} <span class="s">${esc(this.cfg.tf)} · ${isCrypto(S.sym)?'Binance':'Twelve Data'}</span><button class="lgt" data-lgt="1" title="${S.lgmin?'Show':'Hide'} chart info">${S.lgmin?'▸':'▾'}</button></div><div class="more">
+    L.innerHTML = `<div class="t">${esc(S.sym)} <span class="s">${esc(this.cfg.tf)} · ${isCrypto(S.sym)?'Binance':useYahoo()?'Yahoo':'Twelve Data'}</span><button class="lgt" data-lgt="1" title="${S.lgmin?'Show':'Hide'} chart info">${S.lgmin?'▸':'▾'}</button></div><div class="more">
       <div>O ${fmt(b.open)} H ${fmt(b.high)} L ${fmt(b.low)} C <span class="${cls}">${fmt(b.close)} (${ch>=0?'+':''}${ch.toFixed(2)}%)</span> <span class="s">V ${fmtV(b.volume)}</span></div>
       <div class="s">${tags.join(' &nbsp;')}</div>${this.statsHTML()}</div>`;
     if (this.i===S.act) $('stats').innerHTML = this.statsHTML();
@@ -661,7 +703,7 @@ class Screen {
       this.bars = b; this.msg(''); this.setData(true);
     }catch(e){
       if (id!==this.loadId) return;
-      if (e.nokey) this.msg('US stocks need a free Twelve Data API key.<br><br><button class="btn" data-key="1">Add key</button>');
+      if (e.nokey) this.msg('US stocks need a free Twelve Data API key or your Yahoo proxy.<br><br><button class="btn" data-key="1">Open settings</button>');
       else if (e.net) this.msg('<b>No connection to the data sources.</b><br><br>The page could not reach Binance or Bybit. If you opened this file in a preview (Files, Telegram, Mail), the preview blocks internet access. Open the hosted link, or open the file in Safari or Chrome.<br><span style="font-size:12px">'+esc(e.message)+'</span>');
       else this.msg('Could not load <b>'+esc(S.sym)+'</b> '+esc(this.cfg.tf)+': '+esc(e.message)+'<br><span style="font-size:12px">Crypto: tickers like BTCUSDT. Stocks: NYSE or Nasdaq tickers like AAPL.</span>');
     }
@@ -693,13 +735,13 @@ function loadAll(){
 let lastRefresh = Date.now();
 function tick(force){
   if (!inUse() && !force) return;
-  const every = isCrypto(S.sym) ? 20e3 : 5*60e3;
+  const every = isCrypto(S.sym) ? 20e3 : useYahoo() ? 60e3 : 5*60e3;
   if (!force && Date.now()-lastRefresh < every) return;
   if (!isCrypto(S.sym) && !marketOpen()) return;
   lastRefresh = Date.now(); screens.forEach(s=>s.refresh());
 }
 setInterval(()=>tick(false), 10e3);
-document.addEventListener('visibilitychange', ()=>{ if (document.visibilityState==='visible'){ lastInput=Date.now(); tick(Date.now()-lastRefresh > (isCrypto(S.sym)?20e3:5*60e3)); quotesCrypto(); } });
+document.addEventListener('visibilitychange', ()=>{ if (document.visibilityState==='visible'){ lastInput=Date.now(); tick(Date.now()-lastRefresh > (isCrypto(S.sym)?20e3:useYahoo()?60e3:5*60e3)); quotesCrypto(); } });
 $('screens').addEventListener('click', e => {
   if (e.target.closest('[data-lgt]')){ S.lgmin=!S.lgmin; save(); applyChrome(); screens.forEach(x=>x.legend(-1)); return; }
   const lg=e.target.closest('[data-lg]'); if (lg){ const scr=screens.find(s=>s.el.contains(lg)); scr.toggleLog(lg.dataset.lg); return; }
@@ -710,7 +752,7 @@ $('screens').addEventListener('click', e => {
 /* ---------- watchlist ---------- */
 let quotes = {};
 function renderWL(){
-  $('wl').innerHTML = S.wl.map(s=>{ const q=quotes[s]||{}; const c=q.ch; return `<div class="row${s===S.sym?' on':''}" data-s="${esc(s)}"><b>${esc(s.replace(/USDT$/,''))}</b><span class="p">${q.p!=null?fmt(q.p):'—'}</span><span class="c ${c==null?'':c>=0?'up':'dn'}">${c==null?'':(c>=0?'+':'')+c.toFixed(2)+'%'}</span><button class="x" title="Remove" data-x="${esc(s)}">×</button></div>`; }).join('') || '<div class="row" style="color:var(--mute);cursor:default">Empty. Tap ★ next to a ticker.</div>';
+  $('wl').innerHTML = S.wl.map(s=>{ const q=quotes[s]||{}; const c=q.ch; return `<div class="row${s===S.sym?' on':''}" data-s="${esc(s)}"><b>${esc(s.replace(/USDT$/,''))}</b><span class="p">${q.p!=null?fmt(q.p):'—'}${q.ext?`<i class="xt">${q.ext}</i>`:''}</span><span class="c ${c==null?'':c>=0?'up':'dn'}">${c==null?'':(c>=0?'+':'')+c.toFixed(2)+'%'}</span><button class="x" title="Remove" data-x="${esc(s)}">×</button></div>`; }).join('') || '<div class="row" style="color:var(--mute);cursor:default">Empty. Tap ★ next to a ticker.</div>';
 }
 async function quotesCrypto(){
   const c = S.wl.filter(isCrypto); if(!c.length) return;
@@ -720,7 +762,18 @@ async function quotesCrypto(){
     j.result.list.forEach(t=>{ if (c.includes(t.symbol)) quotes[t.symbol]={p:+t.lastPrice, ch:+t.price24hPcnt*100}; }); renderWL(); }catch(e2){} }
 }
 /* stock quotes cost 1 credit per ticker: cached for 30 minutes, not refetched while the market is closed, ⟳ forces */
+async function quotesYahoo(only){
+  const st = (only||S.wl.filter(s=>!isCrypto(s))); let i = 0;
+  const one = async () => { while (i < st.length){ const s = st[i++];
+    try{ const r = await yahooGet(s, '5m', '1d', true), q = (r.indicators.quote||[])[0]||{}, ts = r.timestamp||[];
+      let k = ts.length-1; while (k>=0 && q.close[k]==null) k--;
+      const m = r.meta, p = k>=0 ? q.close[k] : m.regularMarketPrice, prev = m.chartPreviousClose ?? m.previousClose;
+      let ext = ''; if (k>=0){ const t=ts[k], mm=((t+nyOff(t))%86400)/60; ext = mm<570 ? 'pre' : mm>=960 ? 'post' : ''; }
+      quotes[s] = {p, ch: prev ? (p/prev-1)*100 : null, ext}; renderWL(); }catch(e){} } };
+  await Promise.all([one(), one(), one(), one()]);
+}
 async function quotesStocks(force, only){
+  if (useYahoo()) return quotesYahoo(only);
   if (!S.p.key) return;
   const qc = store.get('qs',{});
   let st = (only||S.wl.filter(s=>!isCrypto(s)));
@@ -775,7 +828,7 @@ $('indMenu').onclick = e => {
 $('f').onsubmit = e => { e.preventDefault(); const s=norm($('q').value); if(s){ S.sym=s; renderWL(); loadAll(); $('q').blur(); } };
 $('star').onclick = () => { if (S.wl.includes(S.sym)) S.wl=S.wl.filter(s=>s!==S.sym); else { S.wl.push(S.sym); if (isCrypto(S.sym)) quotesCrypto(); else quotesStocks(false,[S.sym]); } save(); renderWL(); syncUI(); };
 function openSettings(){
-  const P=S.p; $('s_key').value=P.key; $('s_sma1').value=P.sma1; $('s_sma2').value=P.sma2; $('s_ema').value=P.ema;
+  const P=S.p; $('s_key').value=P.key; $('s_proxy').value=P.proxy||''; $('s_ext').checked=P.ext!==false; $('s_sma1').value=P.sma1; $('s_sma2').value=P.sma2; $('s_ema').value=P.ema;
   $('s_bbp').value=P.bbp; $('s_bbk').value=P.bbk; $('s_rsi').value=P.rsi; $('s_macd').value=P.macd.join(','); $('s_stoch').value=P.stoch.join(',');
   $('dlg').showModal();
 }
@@ -791,7 +844,7 @@ $('dlg').addEventListener('close', () => {
   if ($('dlg').returnValue !== 'ok') return;
   const n=(id,d)=>{ const x=+$(id).value; return x>0?x:d; }, P=S.p;
   const m=$('s_macd').value.split(',').map(Number), so=$('s_stoch').value.split(',').map(Number);
-  S.p = {key:$('s_key').value.trim(), sma1:Math.round(n('s_sma1',P.sma1)), sma2:Math.round(n('s_sma2',P.sma2)), ema:Math.round(n('s_ema',P.ema)),
+  S.p = {proxy:$('s_proxy').value.trim().replace(/\/+$/,''), ext:$('s_ext').checked, key:$('s_key').value.trim(), sma1:Math.round(n('s_sma1',P.sma1)), sma2:Math.round(n('s_sma2',P.sma2)), ema:Math.round(n('s_ema',P.ema)),
     bbp:Math.round(n('s_bbp',P.bbp)), bbk:n('s_bbk',P.bbk), rsi:Math.round(n('s_rsi',P.rsi)), macd:m.length===3&&m.every(x=>x>0)?m.map(Math.round):P.macd, stoch:so.length===3&&so.every(x=>x>0)?so.map(Math.round):P.stoch};
   save(); loadAll(); quotesStocks(); renderUsage();
 });
@@ -1223,7 +1276,7 @@ function buildDTB(){
 }
 
 if (!LW){ $('screens').innerHTML='<div class="scr"><div class="msg"><div class="box">The chart library did not load. This page needs an internet connection.</div></div></div>'; }
-else { buildDTB(); renderWL(); $('q').value=S.sym; layout(); quotesCrypto(); quotesStocks(); renderUsage(); setInterval(()=>{ if(inUse()) quotesCrypto(); }, 30000); setInterval(renderUsage, 15000); }
+else { buildDTB(); renderWL(); $('q').value=S.sym; layout(); quotesCrypto(); quotesStocks(); renderUsage(); setInterval(()=>{ if(inUse()) quotesCrypto(); }, 30000); setInterval(()=>{ if(inUse() && useYahoo() && marketOpen()) quotesYahoo(); }, 60000); setInterval(renderUsage, 15000); }
 }
 </script>
 </body>
