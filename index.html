@@ -143,6 +143,22 @@ details.api pre{background:#0a0d11;border:1px solid var(--line);border-radius:6p
 .lgb.on{color:#fff;background:var(--acc);border-color:var(--acc)}
 .lgb:disabled{opacity:.3;cursor:default}
 @media(max-width:760px){.menu{position:fixed;left:12px;right:12px;top:auto;min-width:0}}
+.kw{position:relative;display:block}
+.kw input{padding-right:42px}
+.eye{position:absolute;right:4px;top:50%;transform:translateY(-50%);background:none;border:0;cursor:pointer;color:var(--mute);font-size:15px;padding:4px 8px;filter:grayscale(1)}
+.eye.on{filter:none}
+.lgt{pointer-events:auto;background:none;border:0;color:var(--mute);cursor:pointer;padding:0 4px;margin-left:4px;font-size:12px;vertical-align:1px}
+.lgt:hover{color:var(--ink)}
+body.lgmin .legend .more{display:none}
+body.lgmin .legend{padding:2px 6px}
+#wlBtn.on{color:var(--ink);border-color:var(--mute)}
+body.wlhide main{grid-template-columns:minmax(0,1fr)}
+body.wlhide aside{display:none}
+aside h2{display:flex;align-items:center}
+aside h2 button{margin-left:auto;background:none;border:0;color:var(--mute);cursor:pointer;font-size:14px;padding:0 4px}
+aside h2 button:hover{color:var(--ink)}
+#tdUse{font-size:11px;color:var(--mute);padding:10px 12px;border-top:1px solid var(--line);margin-top:6px}
+#tdUse.dn{color:var(--down)}
 </style>
 </head>
 <body>
@@ -152,17 +168,18 @@ details.api pre{background:#0a0d11;border:1px solid var(--line);border-radius:6p
   <div class="dd" id="ddInd"><button class="ddb" type="button" id="indBtn" title="Indicators of the selected screen"><span class="fx">ƒx</span> Indicators</button><div class="menu" id="indMenu"></div></div>
   <div class="dd" id="ddLay"><button class="ddb" type="button" id="layBtn" title="Number of screens">1 screen</button><div class="menu" id="layMenu"></div></div>
   <span class="sp"></span>
+  <button class="ico" id="wlBtn" type="button" title="Show or hide the watchlist">☰</button>
   <button class="ico" id="gear" type="button" title="Settings">⚙</button>
 </header>
 <main>
   <div id="wrap"><div id="screens"></div></div>
   <div id="stats"></div>
-  <aside><h2>Watchlist</h2><div id="wl"></div></aside>
+  <aside><h2>Watchlist<button type="button" id="wlRef" title="Refresh stock prices now (1 credit per stock)">⟳</button><button type="button" id="wlClose" title="Hide the watchlist" style="margin-left:0">»</button></h2><div id="wl"></div><div id="tdUse"></div></aside>
 </main>
 <dialog id="dlg">
   <form method="dialog" id="sf">
     <h3>Settings</h3>
-    <label class="k">Twelve Data API key (for US stocks)<input id="s_key" placeholder="paste key" autocomplete="off"></label>
+    <label class="k">Twelve Data API key (for US stocks)<span class="kw"><input id="s_key" type="password" placeholder="paste key" autocomplete="off" spellcheck="false"><button type="button" class="eye" id="s_eye" title="Show key" aria-label="Show key">👁</button></span></label>
     <p>Free tier: 800 requests a day, 8 a minute. Get one at <a href="https://twelvedata.com/register" target="_blank" rel="noopener">twelvedata.com/register</a>. Crypto needs no key.</p>
     <label>SMA 1<input id="s_sma1" type="number" min="2" max="500"></label>
     <label>SMA 2<input id="s_sma2" type="number" min="2" max="500"></label>
@@ -240,7 +257,9 @@ let S = {
   cu: store.get('cu',[]),
   n: store.get('n',1),
   act: 0,
-  scr: store.get('scr',null)
+  scr: store.get('scr',null),
+  lgmin: store.get('lgmin',false),
+  wlhide: store.get('wlhide',false)
 };
 if (!Array.isArray(S.scr)){ /* migrate single-chart settings */
   const ind = store.get('ind',{vol:true,sma1:true,sma2:true,rsi:true});
@@ -250,7 +269,7 @@ if (!Array.isArray(S.scr)){ /* migrate single-chart settings */
 S.cu = S.cu.map(({id,name,code})=>({id,name,code}));
 S.scr.forEach(c=>{ if(!c.logs) c.logs = c.log ? {main:true} : {}; delete c.log; });
 S.n = Math.min(MAXN, Math.max(1, +S.n||1));
-const save = () => { ['sym','wl','p','cu','n'].forEach(k=>store.set(k,S[k])); store.set('scr',S.scr.map(c=>({tf:c.tf, ind:c.ind, order:c.order||[], logs:c.logs||{}}))); };
+const save = () => { ['sym','wl','p','cu','n','lgmin','wlhide'].forEach(k=>store.set(k,S[k])); store.set('scr',S.scr.map(c=>({tf:c.tf, ind:c.ind, order:c.order||[], logs:c.logs||{}}))); };
 function ensureScreens(){ while(S.scr.length<S.n){ const d=DEF_SCR[S.scr.length]||DEF_SCR[0]; S.scr.push({tf:d.tf, ind:Object.assign({},d.ind), order:[], logs:{}}); } }
 ensureScreens();
 
@@ -290,7 +309,7 @@ async function fetchBars(sym, tf){
     return k.map(r=>({time:Math.floor(r[0]/1000), open:+r[1], high:+r[2], low:+r[3], close:+r[4], volume:+r[5]}));
   }
   if (!S.p.key) { const e = new Error('nokey'); e.nokey = true; throw e; }
-  const j = await getJSON(`https://api.twelvedata.com/time_series?symbol=${encodeURIComponent(sym)}&interval=${t[2]}&outputsize=5000&apikey=${encodeURIComponent(S.p.key)}`);
+  const j = await tdFetch(`https://api.twelvedata.com/time_series?symbol=${encodeURIComponent(sym)}&interval=${t[2]}&outputsize=5000&apikey=${encodeURIComponent(S.p.key)}`, 1);
   if (j.status === 'error') throw new Error(j.message || 'Twelve Data error');
   const intraday = /min|h$/.test(t[2]);
   return j.values.slice().reverse().map(v=>({
@@ -298,13 +317,63 @@ async function fetchBars(sym, tf){
     open:+v.open, high:+v.high, low:+v.low, close:+v.close, volume:+(v.volume||0)
   }));
 }
-/* several screens with the same ticker and timeframe share one request */
-const inflight = new Map();
+/* ---------- Twelve Data budget: per-minute limiter + daily counter ---------- */
+const TD_PER_MIN = 7, TD_DAY = 800;
+let tdLog = store.get('tdlog',[]), tdTimer = null; const tdQueue = [];
+const utcDay = () => new Date().toISOString().slice(0,10);
+function tdUsed(){ const u=store.get('tdu',{d:'',n:0}); return u.d===utcDay()?u.n:0; }
+function tdCount(n){ const d=utcDay(), u=store.get('tdu',{d:'',n:0}); store.set('tdu', u.d===d?{d,n:u.n+n}:{d,n}); }
+function tdFetch(url, cost){ return new Promise((res, rej)=>{ tdQueue.push({url, cost, res, rej}); tdPump(); }); }
+function tdPump(){
+  if (tdTimer) return;
+  while (tdQueue.length){
+    const now=Date.now(); tdLog=store.get('tdlog',tdLog).filter(x=>now-x.t<61000);
+    const used=tdLog.reduce((a,x)=>a+x.c,0), job=tdQueue[0];
+    if (used>0 && used+job.cost>TD_PER_MIN){ tdTimer=setTimeout(()=>{ tdTimer=null; tdPump(); }, 61000-(now-tdLog[0].t)); renderUsage(); return; }
+    tdQueue.shift(); tdLog.push({t:now, c:job.cost}); store.set('tdlog', tdLog); tdCount(job.cost);
+    getJSON(job.url).then(job.res, job.rej);
+  }
+  renderUsage();
+}
+function renderUsage(){
+  const el=$('tdUse'); if(!el) return;
+  const n=tdUsed(), wait=tdQueue.length;
+  el.textContent = 'Twelve Data today: '+n+' / '+TD_DAY+' credits (this browser)'+(wait?' · waiting for the per-minute limit…':'');
+  el.className = n>TD_DAY*0.8 ? 'dn' : '';
+}
+
+/* US market hours (New York time), so closed-market data is not refetched */
+function nyNow(){ const p=Object.fromEntries(new Intl.DateTimeFormat('en-US',{timeZone:'America/New_York',weekday:'short',hour:'numeric',minute:'numeric',hour12:false}).formatToParts(new Date()).map(x=>[x.type,x.value])); return {wd:p.weekday, m:(+p.hour%24)*60+(+p.minute)}; }
+function marketOpen(){ const n=nyNow(); return !/Sat|Sun/.test(n.wd) && n.m>=9*60+30 && n.m<16*60+5; }
+
+/* candle cache: memory + localStorage for stocks; screens with the same ticker and timeframe share one request */
+const TTL = {'15m':60e3,'1H':120e3,'4H':300e3,'1D':300e3,'1W':1800e3,'1M':3600e3};
+const memCache = new Map(), inflight = new Map();
+function cacheGet(k){ let c=memCache.get(k); if(!c){ c=store.get('bc_'+k,null); if(c) memCache.set(k,c); } return c; }
+function cachePut(k, bars, stock){
+  const c={t:Date.now(), closed: stock && !marketOpen(), bars}; memCache.set(k,c);
+  if (!stock) return;
+  let idx=store.get('bcidx',[]).filter(x=>x!==k); idx.push(k);
+  while (idx.length>12){ const old=idx.shift(); try{ localStorage.removeItem('tp_bc_'+old); }catch(e){} }
+  store.set('bcidx', idx); store.set('bc_'+k, {t:c.t, closed:c.closed, bars:bars.slice(-2000)});
+}
+function fresh(c, sym, tf){
+  if (!c) return false; const age=Date.now()-c.t;
+  if (age < TTL[tf]) return true;
+  if (!isCrypto(sym) && c.closed && !marketOpen() && age < 16*3600e3) return true;
+  return false;
+}
 function loadBars(sym, tf){
-  const k = sym+'|'+tf;
-  if (!inflight.has(k)){ const p = fetchBars(sym, tf).finally(()=>setTimeout(()=>inflight.delete(k), 3000)); inflight.set(k, p); }
+  const k = sym+'|'+tf, c = cacheGet(k);
+  if (fresh(c, sym, tf)) return Promise.resolve(c.bars);
+  if (!inflight.has(k)){ const p = fetchBars(sym, tf).then(b=>{ cachePut(k, b, !isCrypto(sym)); return b; }).finally(()=>inflight.delete(k)); inflight.set(k, p); }
   return inflight.get(k);
 }
+
+/* poll only while the page is visible and in use */
+let lastInput = Date.now();
+['pointerdown','keydown','wheel','touchstart'].forEach(ev=>addEventListener(ev, ()=>{ lastInput=Date.now(); }, {passive:true}));
+const inUse = () => document.visibilityState==='visible' && Date.now()-lastInput < 5*60e3;
 
 /* ---------- indicators ---------- */
 function sma(v,p){ const o=new Array(v.length).fill(null); let s=0; for(let i=0;i<v.length;i++){ s+=v[i]; if(i>=p) s-=v[i-p]; if(i>=p-1) o[i]=s/p; } return o; }
@@ -527,7 +596,7 @@ class Screen {
   }
   legend(i){
     const L=this.q('.legend'), bars=this.bars, ind=this.cfg.ind;
-    if (!bars.length){ L.innerHTML=`<div class="t">${esc(S.sym)} <span class="s">${esc(this.cfg.tf)}</span></div>`; return; }
+    if (!bars.length){ L.innerHTML=`<div class="t">${esc(S.sym)} <span class="s">${esc(this.cfg.tf)}</span><button class="lgt" data-lgt="1" title="${S.lgmin?'Show':'Hide'} chart info">${S.lgmin?'▸':'▾'}</button></div>`; return; }
     if (i<0) i = bars.length-1;
     const b = bars[i], pr = bars[i-1], ch = pr ? (b.close/pr.close-1)*100 : 0, cls = ch>=0?'up':'dn';
     const v = bars.map(x=>x.close), P=S.p, tags=[];
@@ -537,9 +606,9 @@ class Screen {
     if (ind.ema) add('EMA'+P.ema, ema(v,P.ema), css('--ema'));
     if (ind.rsi) add('RSI'+P.rsi, rsi(v,P.rsi), '#b39ddb');
     if (ind.stoch){ const st=stoch(bars,...P.stoch); add('Stoch %K', st.k, css('--ema')); add('%D', st.d, '#ff9f43'); }
-    L.innerHTML = `<div class="t">${esc(S.sym)} <span class="s">${esc(this.cfg.tf)} · ${isCrypto(S.sym)?'Binance':'Twelve Data'}</span></div>
+    L.innerHTML = `<div class="t">${esc(S.sym)} <span class="s">${esc(this.cfg.tf)} · ${isCrypto(S.sym)?'Binance':'Twelve Data'}</span><button class="lgt" data-lgt="1" title="${S.lgmin?'Show':'Hide'} chart info">${S.lgmin?'▸':'▾'}</button></div><div class="more">
       <div>O ${fmt(b.open)} H ${fmt(b.high)} L ${fmt(b.low)} C <span class="${cls}">${fmt(b.close)} (${ch>=0?'+':''}${ch.toFixed(2)}%)</span> <span class="s">V ${fmtV(b.volume)}</span></div>
-      <div class="s">${tags.join(' &nbsp;')}</div>${this.statsHTML()}`;
+      <div class="s">${tags.join(' &nbsp;')}</div>${this.statsHTML()}</div>`;
     if (this.i===S.act) $('stats').innerHTML = this.statsHTML();
   }
   async load(){
@@ -576,14 +645,22 @@ function setActive(i, force){
   syncUI(); if (screens[i]) $('stats').innerHTML = screens[i].statsHTML();
 }
 const act = () => screens[S.act];
-let refreshT=null;
 function loadAll(){
   $('q').value=S.sym; save(); syncUI();
   screens.forEach(s=>s.load());
-  clearInterval(refreshT);
-  refreshT = setInterval(()=>screens.forEach(s=>s.refresh()), isCrypto(S.sym) ? 20000 : 120000);
 }
+let lastRefresh = Date.now();
+function tick(force){
+  if (!inUse() && !force) return;
+  const every = isCrypto(S.sym) ? 20e3 : 5*60e3;
+  if (!force && Date.now()-lastRefresh < every) return;
+  if (!isCrypto(S.sym) && !marketOpen()) return;
+  lastRefresh = Date.now(); screens.forEach(s=>s.refresh());
+}
+setInterval(()=>tick(false), 10e3);
+document.addEventListener('visibilitychange', ()=>{ if (document.visibilityState==='visible'){ lastInput=Date.now(); tick(Date.now()-lastRefresh > (isCrypto(S.sym)?20e3:5*60e3)); quotesCrypto(); } });
 $('screens').addEventListener('click', e => {
+  if (e.target.closest('[data-lgt]')){ S.lgmin=!S.lgmin; save(); applyChrome(); screens.forEach(x=>x.legend(-1)); return; }
   const lg=e.target.closest('[data-lg]'); if (lg){ const scr=screens.find(s=>s.el.contains(lg)); scr.toggleLog(lg.dataset.lg); return; }
   const mv=e.target.closest('[data-mv]'); if (mv){ const scr=screens.find(s=>s.el.contains(mv)); scr.move(mv.dataset.mv, +mv.dataset.d); return; }
   if (e.target.closest('[data-key]')) openSettings();
@@ -601,12 +678,21 @@ async function quotesCrypto(){
   catch(e){ try{ const j = await getJSON('https://api.bybit.com/v5/market/tickers?category=spot');
     j.result.list.forEach(t=>{ if (c.includes(t.symbol)) quotes[t.symbol]={p:+t.lastPrice, ch:+t.price24hPcnt*100}; }); renderWL(); }catch(e2){} }
 }
-async function quotesStocks(){
-  const st = S.wl.filter(s=>!isCrypto(s)).slice(0,6); if(!st.length || !S.p.key) return;
-  try{ const j = await getJSON(`https://api.twelvedata.com/quote?symbol=${encodeURIComponent(st.join(','))}&apikey=${encodeURIComponent(S.p.key)}`);
-    const one = st.length===1 ? {[st[0]]:j} : j;
-    for (const s of st){ const q=one[s]; if(q && q.close) quotes[s]={p:+q.close, ch:+q.percent_change}; }
-    renderWL(); }catch(e){}
+/* stock quotes cost 1 credit per ticker: cached for 30 minutes, not refetched while the market is closed, ⟳ forces */
+async function quotesStocks(force, only){
+  if (!S.p.key) return;
+  const qc = store.get('qs',{});
+  let st = (only||S.wl.filter(s=>!isCrypto(s)));
+  st.forEach(s=>{ if(qc[s]) quotes[s]=qc[s]; }); renderWL();
+  if (!force) st = st.filter(s=>{ const q=qc[s]; if(!q) return true; const age=Date.now()-q.t; return !(age<30*60e3 || (q.closed && !marketOpen() && age<16*3600e3)); });
+  if (!st.length) return;
+  for (let i=0;i<st.length;i+=TD_PER_MIN){
+    const part=st.slice(i,i+TD_PER_MIN);
+    try{ const j = await tdFetch(`https://api.twelvedata.com/quote?symbol=${encodeURIComponent(part.join(','))}&apikey=${encodeURIComponent(S.p.key)}`, part.length);
+      const one = part.length===1 ? {[part[0]]:j} : j;
+      for (const s of part){ const q=one[s]; if(q && q.close){ quotes[s]=qc[s]={p:+q.close, ch:+q.percent_change, t:Date.now(), closed:!marketOpen()}; } }
+      store.set('qs', qc); renderWL(); }catch(e){}
+  }
 }
 $('wl').onclick = e => {
   const x = e.target.closest('[data-x]'); if (x){ S.wl = S.wl.filter(s=>s!==x.dataset.x); save(); renderWL(); syncUI(); return; }
@@ -646,20 +732,27 @@ $('indMenu').onclick = e => {
   const b=e.target.closest('[data-i]'); const s=act(); if(!b||!s) return; const k=b.dataset.i;
   s.cfg.ind[k]=!s.cfg.ind[k]; if(!s.cfg.ind[k]) delete s.cfg.ind[k]; save(); syncUI(); s.rebuild(); };
 $('f').onsubmit = e => { e.preventDefault(); const s=norm($('q').value); if(s){ S.sym=s; renderWL(); loadAll(); $('q').blur(); } };
-$('star').onclick = () => { if (S.wl.includes(S.sym)) S.wl=S.wl.filter(s=>s!==S.sym); else { S.wl.push(S.sym); quotesCrypto(); quotesStocks(); } save(); renderWL(); syncUI(); };
+$('star').onclick = () => { if (S.wl.includes(S.sym)) S.wl=S.wl.filter(s=>s!==S.sym); else { S.wl.push(S.sym); if (isCrypto(S.sym)) quotesCrypto(); else quotesStocks(false,[S.sym]); } save(); renderWL(); syncUI(); };
 function openSettings(){
   const P=S.p; $('s_key').value=P.key; $('s_sma1').value=P.sma1; $('s_sma2').value=P.sma2; $('s_ema').value=P.ema;
   $('s_bbp').value=P.bbp; $('s_bbk').value=P.bbk; $('s_rsi').value=P.rsi; $('s_macd').value=P.macd.join(','); $('s_stoch').value=P.stoch.join(',');
   $('dlg').showModal();
 }
 $('gear').onclick = openSettings;
+function applyChrome(){ document.body.classList.toggle('lgmin', !!S.lgmin); document.body.classList.toggle('wlhide', !!S.wlhide); $('wlBtn').classList.toggle('on', !S.wlhide); }
+$('wlBtn').onclick = () => { S.wlhide=!S.wlhide; save(); applyChrome(); };
+$('wlRef').onclick = () => { quotesStocks(true); quotesCrypto(); };
+$('wlClose').onclick = () => { S.wlhide=true; save(); applyChrome(); };
+applyChrome();
+$('s_eye').onclick = () => { const i=$('s_key'), show=i.type==='password'; i.type=show?'text':'password'; $('s_eye').classList.toggle('on',show); $('s_eye').title=show?'Hide key':'Show key'; };
+$('dlg').addEventListener('close', () => { $('s_key').type='password'; $('s_eye').classList.remove('on'); });
 $('dlg').addEventListener('close', () => {
   if ($('dlg').returnValue !== 'ok') return;
   const n=(id,d)=>{ const x=+$(id).value; return x>0?x:d; }, P=S.p;
   const m=$('s_macd').value.split(',').map(Number), so=$('s_stoch').value.split(',').map(Number);
   S.p = {key:$('s_key').value.trim(), sma1:Math.round(n('s_sma1',P.sma1)), sma2:Math.round(n('s_sma2',P.sma2)), ema:Math.round(n('s_ema',P.ema)),
     bbp:Math.round(n('s_bbp',P.bbp)), bbk:n('s_bbk',P.bbk), rsi:Math.round(n('s_rsi',P.rsi)), macd:m.length===3&&m.every(x=>x>0)?m.map(Math.round):P.macd, stoch:so.length===3&&so.every(x=>x>0)?so.map(Math.round):P.stoch};
-  save(); loadAll(); quotesStocks();
+  save(); loadAll(); quotesStocks(); renderUsage();
 });
 document.addEventListener('keydown', e => { if (e.key==='/' && !/INPUT|TEXTAREA/.test(document.activeElement.tagName)){ e.preventDefault(); $('q').select(); } });
 
@@ -747,7 +840,7 @@ $('c_del').onclick = () => {
 };
 
 if (!LW){ $('screens').innerHTML='<div class="scr"><div class="msg"><div class="box">The chart library did not load. This page needs an internet connection.</div></div></div>'; }
-else { renderWL(); $('q').value=S.sym; layout(); clearInterval(refreshT); refreshT=setInterval(()=>screens.forEach(s=>s.refresh()), isCrypto(S.sym)?20000:120000); quotesCrypto(); quotesStocks(); setInterval(quotesCrypto, 30000); }
+else { renderWL(); $('q').value=S.sym; layout(); quotesCrypto(); quotesStocks(); renderUsage(); setInterval(()=>{ if(inUse()) quotesCrypto(); }, 30000); setInterval(renderUsage, 15000); }
 }
 </script>
 </body>
