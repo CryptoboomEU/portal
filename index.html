@@ -90,7 +90,7 @@ details.api pre{background:#0a0d11;border:1px solid var(--line);border-radius:6p
   #screens{position:static;display:block!important}
   .scr{height:62svh;border-bottom:1px solid var(--line)}
   #screens:not(.n1) .scr{height:52svh}
-  #lay{order:5}#sc{order:2}#tf{order:2}
+  
   #stats{display:block}
   .legend .st,.legend .err{display:none}
   aside{border-left:0;border-top:1px solid var(--line)}
@@ -98,7 +98,7 @@ details.api pre{background:#0a0d11;border:1px solid var(--line);border-radius:6p
   #q{width:110px}
   body{height:auto;align-content:start}
   header{align-content:flex-start}
-  .sym{order:0;width:100%}#fx{margin-left:auto}#tf{order:2}#ind{order:3}
+  .sym{order:0}#gear{margin-left:auto}
   .sp{display:none}
   .grp button{padding:5px 7px}
   .legend{font-size:12px;background:#0d1014cc;padding:2px 6px;border-radius:6px;right:70px}
@@ -124,15 +124,35 @@ details.api pre{background:#0a0d11;border:1px solid var(--line);border-radius:6p
 .plb button:disabled{opacity:.25;cursor:default}
 #lay .lbl{color:var(--mute);font-size:12px;padding:0 4px 0 6px;align-self:center}
 #screens:not(.n1) .legend .t{font-size:14px}
+.dd{position:relative}
+.ddb{background:none;border:1px solid transparent;border-radius:6px;padding:6px 10px;cursor:pointer;color:var(--ink);white-space:nowrap;display:flex;align-items:center;gap:6px}
+.ddb::after{content:"";width:0;height:0;border:4px solid transparent;border-top-color:var(--mute);margin-top:4px}
+.ddb:hover,.dd.open .ddb{background:var(--line)}
+.ddb .fx{font-style:italic;color:var(--mute)}
+.menu{display:none;position:absolute;left:0;top:calc(100% + 4px);z-index:20;min-width:200px;max-height:min(70svh,560px);overflow:auto;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:6px 0;box-shadow:0 8px 24px #0008}
+.dd.open .menu{display:block}
+.menu h4{margin:6px 0 2px;padding:0 14px;font-size:11px;font-weight:600;color:var(--mute)}
+.mi{display:flex;align-items:center;gap:10px;width:100%;background:none;border:0;padding:8px 14px;cursor:pointer;color:var(--ink);text-align:left;font:inherit}
+.mi:hover{background:#1d2530}
+.mi .ck{width:14px;color:var(--acc);font-size:12px}
+.mi.on{color:#9cc0ff}
+.mi .hint{margin-left:auto;color:var(--mute);font-size:12px}
+.menu hr{border:0;border-top:1px solid var(--line);margin:6px 0}
+.lgb{position:absolute;z-index:3;background:#0d1014d9;border:1px solid var(--line);border-radius:4px;color:var(--mute);font-size:11px;line-height:1;padding:3px 6px;cursor:pointer}
+.lgb:hover{color:var(--ink)}
+.lgb.on{color:#fff;background:var(--acc);border-color:var(--acc)}
+.lgb:disabled{opacity:.3;cursor:default}
+@media(max-width:760px){.menu{position:fixed;left:12px;right:12px;top:auto;min-width:0}}
 </style>
 </head>
 <body>
 <header>
-  <form class="sym" id="f"><input id="q" autocomplete="off" spellcheck="false" placeholder="Ticker" aria-label="Ticker"><button class="ico" id="star" type="button" title="Add to watchlist">★</button><button class="ico" id="fx" type="button" title="Custom indicators">ƒx</button><button class="ico" id="gear" type="button" title="Settings">⚙</button></form>
-  <div class="grp" id="tf" title="Timeframe of the selected screen"></div>
-  <div class="grp" id="sc" title="Price scale of the selected screen"></div>
-  <div class="grp" id="ind" title="Indicators of the selected screen"></div>
-  <div class="grp" id="lay"><span class="lbl" title="Number of screens">Screens</span></div>
+  <form class="sym" id="f"><input id="q" autocomplete="off" spellcheck="false" placeholder="Ticker" aria-label="Ticker"><button class="ico" id="star" type="button" title="Add to watchlist">★</button></form>
+  <div class="dd" id="ddTf"><button class="ddb" type="button" id="tfBtn" title="Timeframe of the selected screen">1D</button><div class="menu" id="tfMenu"></div></div>
+  <div class="dd" id="ddInd"><button class="ddb" type="button" id="indBtn" title="Indicators of the selected screen"><span class="fx">ƒx</span> Indicators</button><div class="menu" id="indMenu"></div></div>
+  <div class="dd" id="ddLay"><button class="ddb" type="button" id="layBtn" title="Number of screens">1 screen</button><div class="menu" id="layMenu"></div></div>
+  <span class="sp"></span>
+  <button class="ico" id="gear" type="button" title="Settings">⚙</button>
 </header>
 <main>
   <div id="wrap"><div id="screens"></div></div>
@@ -228,9 +248,10 @@ if (!Array.isArray(S.scr)){ /* migrate single-chart settings */
   S.scr = [{tf:store.get('tf','1D'), ind, order:[]}];
 }
 S.cu = S.cu.map(({id,name,code})=>({id,name,code}));
+S.scr.forEach(c=>{ if(!c.logs) c.logs = c.log ? {main:true} : {}; delete c.log; });
 S.n = Math.min(MAXN, Math.max(1, +S.n||1));
-const save = () => { ['sym','wl','p','cu','n'].forEach(k=>store.set(k,S[k])); store.set('scr',S.scr.map(c=>({tf:c.tf, ind:c.ind, order:c.order||[], log:!!c.log}))); };
-function ensureScreens(){ while(S.scr.length<S.n){ const d=DEF_SCR[S.scr.length]||DEF_SCR[0]; S.scr.push({tf:d.tf, ind:Object.assign({},d.ind), order:[]}); } }
+const save = () => { ['sym','wl','p','cu','n'].forEach(k=>store.set(k,S[k])); store.set('scr',S.scr.map(c=>({tf:c.tf, ind:c.ind, order:c.order||[], logs:c.logs||{}}))); };
+function ensureScreens(){ while(S.scr.length<S.n){ const d=DEF_SCR[S.scr.length]||DEF_SCR[0]; S.scr.push({tf:d.tf, ind:Object.assign({},d.ind), order:[], logs:{}}); } }
 ensureScreens();
 
 function norm(s){
@@ -381,7 +402,7 @@ class Screen {
     });
     const ser=this.ser;
     ser.c = chart.addSeries(LW.CandlestickSeries, {upColor:up, downColor:dn, borderVisible:false, wickUpColor:up, wickDownColor:dn});
-    ser.c.priceScale().applyOptions({scaleMargins:{top:0.1, bottom: ind.vol?0.22:0.06}, mode: this.cfg.log ? LW.PriceScaleMode.Logarithmic : LW.PriceScaleMode.Normal});
+    ser.c.priceScale().applyOptions({scaleMargins:{top:0.1, bottom: ind.vol?0.22:0.06}});
     const line = (color, w=1.5, extra={}) => Object.assign({color, lineWidth:w, priceLineVisible:false, lastValueVisible:false, crosshairMarkerVisible:false}, extra);
     if (ind.vol){ ser.vol = chart.addSeries(LW.HistogramSeries, {priceScaleId:'vol', priceFormat:{type:'volume'}, priceLineVisible:false, lastValueVisible:false}); chart.priceScale('vol').applyOptions({scaleMargins:{top:0.82,bottom:0}}); }
     if (ind.bb){ const c=css('--bb'); ser.bbu=chart.addSeries(LW.LineSeries,line(c,1)); ser.bbm=chart.addSeries(LW.LineSeries,line(c,1,{lineStyle:2})); ser.bbl=chart.addSeries(LW.LineSeries,line(c,1)); }
@@ -414,10 +435,19 @@ class Screen {
     const m=this.paneKeys(), keys=this.orderedKeys();
     keys.forEach((k,t)=>{ const pane=m[k].getPane(); if (pane.paneIndex()!==t+1){ try{ pane.moveTo(t+1); }catch(e){ this.pendingLayout=true; } } });
     if (this.pendingLayout){ this.pendingLayout=false; if(!this.retry){ this.retry=true; requestAnimationFrame(()=>{ this.retry=false; this.layoutPanes(); }); } }
+    this.applyScales();
     const ps=this.chart.panes();
     if (ps.length>1){ ps[0].setStretchFactor(ps.length===2?3:Math.max(2.4,ps.length*0.8)); for(let i=1;i<ps.length;i++) ps[i].setStretchFactor(1); }
     requestAnimationFrame(()=>this.placeLabels()); setTimeout(()=>this.placeLabels(), 150);
   }
+  canLog(k){ if (k==='macd') return false; const o=k.startsWith('cu:')&&this.cser[k.slice(3)]; if (o && o.minVal!=null && o.minVal<=0) return false; return true; }
+  applyScales(){
+    if (!this.chart) return;
+    const set=(series,on)=>series.priceScale().applyOptions({mode: on ? LW.PriceScaleMode.Logarithmic : LW.PriceScaleMode.Normal});
+    const L=this.cfg.logs||{}; set(this.ser.c, !!L.main);
+    const m=this.paneKeys(); for (const k in m) set(m[k], !!L[k] && this.canLog(k));
+  }
+  toggleLog(k){ const L=this.cfg.logs=this.cfg.logs||{}; L[k]=!L[k]; if(!L[k]) delete L[k]; save(); this.applyScales(); this.placeLabels(); }
   move(k, d){
     const keys=this.orderedKeys(), i=keys.indexOf(k), j=i+d; if (i<0||j<0||j>=keys.length) return;
     [keys[i],keys[j]]=[keys[j],keys[i]];
@@ -426,10 +456,14 @@ class Screen {
   }
   placeLabels(){
     const box=this.q('.pls'); if (!this.chart){ box.innerHTML=''; return; }
-    const m=this.paneKeys(), keys=this.orderedKeys(), top=this.el.getBoundingClientRect().top;
-    box.innerHTML = keys.map((k,t)=>{ const el=m[k].getPane().getHTMLElement(); if(!el) return '';
+    const m=this.paneKeys(), keys=this.orderedKeys(), top=this.el.getBoundingClientRect().top, L=this.cfg.logs||{};
+    let psw=0; try{ psw=this.chart.priceScale('right').width(); }catch(e){}
+    const lg=(k,el)=>{ const r=el.getBoundingClientRect(); if (r.height<46) return ''; const ok=k==='main'||this.canLog(k);
+      return `<button class="lgb${ok&&L[k]?' on':''}" data-lg="${esc(k)}" style="top:${r.bottom-top-24}px;right:${psw+6}px" title="${ok?'Logarithmic scale':'Log scale needs positive values'}"${ok?'':' disabled'}>log</button>`; };
+    const mainEl=this.ser.c.getPane().getHTMLElement();
+    box.innerHTML = (mainEl?lg('main',mainEl):'') + keys.map((k,t)=>{ const el=m[k].getPane().getHTMLElement(); if(!el) return '';
       const y=el.getBoundingClientRect().top-top+3;
-      return `<div class="plb" style="top:${y}px">${esc(paneName(k))}<button data-mv="${esc(k)}" data-d="-1" title="Move up"${t===0?' disabled':''}>▲</button><button data-mv="${esc(k)}" data-d="1" title="Move down"${t===keys.length-1?' disabled':''}>▼</button></div>`; }).join('');
+      return `<div class="plb" style="top:${y}px">${esc(paneName(k))}<button data-mv="${esc(k)}" data-d="-1" title="Move up"${t===0?' disabled':''}>▲</button><button data-mv="${esc(k)}" data-d="1" title="Move down"${t===keys.length-1?' disabled':''}>▼</button></div>`+lg(k,el); }).join('');
   }
   setData(fit){
     const bars=this.bars, ser=this.ser, ind=this.cfg.ind, v = bars.map(b=>b.close), P = S.p, up=css('--up'), dn=css('--down');
@@ -468,6 +502,7 @@ class Screen {
         this.cser[c.id]=o; added=true;
       }
       r.lines.forEach((l,k)=>o.lines[k].setData(pts(bars,l.data)));
+      { let mn=Infinity; r.lines.forEach(l=>l.data.forEach(x=>{ if(x!=null&&x<mn) mn=x; })); if(r.hist) r.hist.data.forEach(x=>{ if(x!=null&&x<mn) mn=x; }); o.minVal = mn===Infinity?null:mn; }
       if (o.hist){ const hc=r.hist.color; o.hist.setData(bars.map((b,i)=>r.hist.data[i]==null?null:{time:b.time,value:r.hist.data[i],color:hc||(r.hist.data[i]>=0?up+'aa':dn+'aa')}).filter(Boolean)); }
       if (r.buy) r.buy.forEach((on,i)=>on&&bars[i]&&marks.push({time:bars[i].time,position:'belowBar',color:up,shape:'arrowUp',size:1}));
       if (r.sell) r.sell.forEach((on,i)=>on&&bars[i]&&marks.push({time:bars[i].time,position:'aboveBar',color:dn,shape:'arrowDown',size:1}));
@@ -549,6 +584,7 @@ function loadAll(){
   refreshT = setInterval(()=>screens.forEach(s=>s.refresh()), isCrypto(S.sym) ? 20000 : 120000);
 }
 $('screens').addEventListener('click', e => {
+  const lg=e.target.closest('[data-lg]'); if (lg){ const scr=screens.find(s=>s.el.contains(lg)); scr.toggleLog(lg.dataset.lg); return; }
   const mv=e.target.closest('[data-mv]'); if (mv){ const scr=screens.find(s=>s.el.contains(mv)); scr.move(mv.dataset.mv, +mv.dataset.d); return; }
   if (e.target.closest('[data-key]')) openSettings();
 });
@@ -578,25 +614,36 @@ $('wl').onclick = e => {
 };
 
 /* ---------- controls ---------- */
-$('tf').innerHTML = TFS.map(t=>`<button data-tf="${t[0]}">${t[0]}</button>`).join('');
-$('sc').innerHTML = '<button data-log="0" title="Arithmetic price scale">Lin</button><button data-log="1" title="Logarithmic price scale">Log</button>';
-$('lay').innerHTML += [1,2,3,4,5].map(n=>`<button data-n="${n}" title="${n} screen${n>1?'s':''}">${n}</button>`).join('');
+const TF_GROUPS=[['Minutes',['15m']],['Hours',['1H','4H']],['Days',['1D','1W','1M']]];
+const TF_NAME={'15m':'15 minutes','1H':'1 hour','4H':'4 hours','1D':'1 day','1W':'1 week','1M':'1 month'};
+const OVERLAYS=['vol','sma1','sma2','ema','bb'], OSC=['rsi','stoch','macd'];
+function indLabel(k){ const P=S.p; return {vol:'Volume', sma1:'SMA '+P.sma1, sma2:'SMA '+P.sma2, ema:'EMA '+P.ema, bb:'Bollinger Bands '+P.bbp+', '+P.bbk, rsi:'RSI '+P.rsi, stoch:'Stochastic '+P.stoch.join(', '), macd:'MACD '+P.macd.join(', ')}[k]; }
+function closeMenus(except){ document.querySelectorAll('.dd.open').forEach(d=>{ if(d!==except) d.classList.remove('open'); }); }
+document.querySelectorAll('.dd').forEach(dd=>dd.querySelector('.ddb').addEventListener('click', e=>{ e.stopPropagation(); const o=!dd.classList.contains('open'); closeMenus(); if(o){ syncUI(); dd.classList.add('open'); const m=dd.querySelector('.menu'); m.style.top = matchMedia('(max-width:760px)').matches ? (document.querySelector('header').getBoundingClientRect().bottom+4)+'px' : ''; } }));
+document.addEventListener('click', e=>{ if(!e.target.closest('.dd')) closeMenus(); });
+document.addEventListener('keydown', e=>{ if(e.key==='Escape') closeMenus(); });
+const mi=(attrs,on,label,hint)=>`<button class="mi${on?' on':''}" type="button" ${attrs}><span class="ck">${on?'✓':''}</span><span>${label}</span>${hint?`<span class="hint">${hint}</span>`:''}</button>`;
 function syncUI(){
-  const c=S.scr[S.act]||S.scr[0], P=S.p;
-  $('ind').innerHTML = INDS.map(([k,n])=>`<button data-i="${k}" title="${n}">${n}</button>`).join('') + S.cu.map(x=>`<button class="cu" data-i="cu:${esc(x.id)}" title="Custom indicator">${esc(x.name)}</button>`).join('');
-  document.querySelectorAll('[data-i]').forEach(b=>{ const k=b.dataset.i; b.classList.toggle('on', !!c.ind[k]);
-    if (k==='sma1') b.textContent='SMA '+P.sma1; else if (k==='sma2') b.textContent='SMA '+P.sma2; else if (k==='ema') b.textContent='EMA '+P.ema; });
-  document.querySelectorAll('[data-tf]').forEach(b=>b.classList.toggle('on', b.dataset.tf===c.tf));
-  document.querySelectorAll('[data-log]').forEach(b=>b.classList.toggle('on', +b.dataset.log===(c.log?1:0)));
-  document.querySelectorAll('[data-n]').forEach(b=>b.classList.toggle('on', +b.dataset.n===S.n));
+  const c=S.scr[S.act]||S.scr[0];
+  $('tfBtn').textContent=c.tf;
+  $('layBtn').textContent=S.n+(S.n>1?' screens':' screen');
+  $('tfMenu').innerHTML=TF_GROUPS.map(([g,l])=>`<h4>${g}</h4>`+l.map(t=>mi(`data-tf="${t}"`, t===c.tf, TF_NAME[t], t)).join('')).join('');
+  const n=Object.keys(c.ind).filter(k=>c.ind[k]).length;
+  $('indBtn').innerHTML='<span class="fx">ƒx</span> Indicators'+(n?` <span style="color:var(--mute)">${n}</span>`:'');
+  $('indMenu').innerHTML='<h4>On the price chart</h4>'+OVERLAYS.map(k=>mi(`data-i="${k}"`, !!c.ind[k], esc(indLabel(k)))).join('')
+    +'<h4>In a separate pane</h4>'+OSC.map(k=>mi(`data-i="${k}"`, !!c.ind[k], esc(indLabel(k)))).join('')
+    +'<h4>Custom</h4>'+(S.cu.map(x=>mi(`data-i="cu:${esc(x.id)}"`, !!c.ind['cu:'+x.id], esc(x.name))).join('')||'<div class="mi" style="color:var(--mute);cursor:default"><span class="ck"></span>None yet</div>')
+    +'<hr>'+mi('data-edit="1"', false, 'Edit custom indicators…')+mi('data-params="1"', false, 'Indicator settings…');
+  $('layMenu').innerHTML='<h4>Screens of one ticker</h4>'+[1,2,3,4,5].map(k=>mi(`data-n="${k}"`, k===S.n, k+(k>1?' screens':' screen'), ['','','1 + 1','1 + 1 + 1','2 × 2','2 + 3'][k])).join('');
   $('star').classList.toggle('on', S.wl.includes(S.sym));
   document.querySelectorAll('.row[data-s]').forEach(r=>r.classList.toggle('on', r.dataset.s===S.sym));
 }
-$('tf').onclick = e => { const b=e.target.closest('[data-tf]'); const s=act(); if(b && s && b.dataset.tf!==s.cfg.tf){ s.cfg.tf=b.dataset.tf; save(); syncUI(); s.load(); } };
-$('sc').onclick = e => { const b=e.target.closest('[data-log]'); const s=act(); if(!b||!s) return; s.cfg.log = b.dataset.log==='1'; save(); syncUI();
-  if (s.ser.c) s.ser.c.priceScale().applyOptions({mode: s.cfg.log ? LW.PriceScaleMode.Logarithmic : LW.PriceScaleMode.Normal}); };
-$('lay').onclick = e => { const b=e.target.closest('[data-n]'); if(!b) return; S.n=+b.dataset.n; save(); layout(); };
-$('ind').onclick = e => { const b=e.target.closest('[data-i]'); const s=act(); if(!b||!s) return; const k=b.dataset.i;
+$('tfMenu').onclick = e => { const b=e.target.closest('[data-tf]'); const s=act(); if(!b||!s) return; closeMenus(); if(b.dataset.tf!==s.cfg.tf){ s.cfg.tf=b.dataset.tf; save(); syncUI(); s.load(); } };
+$('layMenu').onclick = e => { const b=e.target.closest('[data-n]'); if(!b) return; closeMenus(); S.n=+b.dataset.n; save(); layout(); };
+$('indMenu').onclick = e => {
+  if (e.target.closest('[data-edit]')){ closeMenus(); openCustom(); return; }
+  if (e.target.closest('[data-params]')){ closeMenus(); openSettings(); return; }
+  const b=e.target.closest('[data-i]'); const s=act(); if(!b||!s) return; const k=b.dataset.i;
   s.cfg.ind[k]=!s.cfg.ind[k]; if(!s.cfg.ind[k]) delete s.cfg.ind[k]; save(); syncUI(); s.rebuild(); };
 $('f').onsubmit = e => { e.preventDefault(); const s=norm($('q').value); if(s){ S.sym=s; renderWL(); loadAll(); $('q').blur(); } };
 $('star').onclick = () => { if (S.wl.includes(S.sym)) S.wl=S.wl.filter(s=>s!==S.sym); else { S.wl.push(S.sym); quotesCrypto(); quotesStocks(); } save(); renderWL(); syncUI(); };
@@ -663,7 +710,6 @@ function cRenderList(){
 }
 function cEdit(id){ cSel=id; const c=S.cu.find(x=>x.id===id); $('c_name').value=c?c.name:''; $('c_code').value=c?c.code:"return {\n  pane: 'new',\n  lines: [ta.rsi(close, 14)]\n};"; $('c_del').hidden=!c; cOut(''); cRenderList(); }
 function openCustom(){ cEdit(S.cu[0]?S.cu[0].id:null); $('cdlg').showModal(); }
-$('fx').onclick = openCustom;
 $('c_close').onclick = () => $('cdlg').close();
 $('c_new').onclick = () => cEdit(null);
 $('c_tpl').onchange = e => { const t=TPL[e.target.value]; e.target.value=''; if(!t) return; cSel=null; $('c_name').value=t[0]; $('c_code').value=t[1]; $('c_del').hidden=true; cOut('Template loaded. Press Save and show.'); cRenderList(); };
