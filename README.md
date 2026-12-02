@@ -17,7 +17,10 @@ A personal, noise-free charting page: candles, chosen indicators, a local watchl
 - Timeframe, indicators and number of screens are picked from dropdown menus.
 - Arithmetic or logarithmic scale for each pane separately: the `log` button at the bottom right of every pane.
 - Watchlist saved locally.
+- Drawing tools on the left toolbar (a row on phones): trend line, ray, extended line, arrow, horizontal and vertical lines, parallel channel, regression trend, pitchfork, Fib retracement, trend-based Fib extension, Fib time zones, Fib speed fan, Gann fan, rectangle, ellipse, triangle, brush, text, price label, price/date ranges, long and short positions. Click the small corner arrow (or long-press) to pick a tool in a group. Click to place points or drag; select a drawing to move it, drag its handles, change color, width, dash or delete it. Magnet snaps to open/high/low/close; Ctrl+Z undoes, Del deletes. Drawings are saved per ticker and show on every timeframe and screen.
 
 Single static file (`index.html`) using [Lightweight Charts](https://github.com/tradingview/lightweight-charts) 5.0.9.
 
 ![desktop](docs/screenshot-desktop.png)
+
+![drawing tools](docs/drawing-tools.png)
