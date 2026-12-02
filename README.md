@@ -12,6 +12,9 @@ A personal, noise-free charting page: candles, chosen indicators, a local watchl
 - Timeframes 15m, 1H, 4H, 1D, 1W, 1M.
 - Indicators: volume, SMA (2), EMA, Bollinger Bands, RSI, Stochastic, MACD; periods in ⚙.
 - Custom indicators (ƒx): JavaScript scripts that draw lines, histograms and buy/sell arrows, with signal statistics compared to any bar. Statistics on history, not trading advice.
+- 1 to 5 screens of the same ticker, each with its own timeframe, indicators and scale (triple-screen style). Click a screen to select it; the toolbar edits the selected screen.
+- Indicator panes move up and down with the ▲▼ buttons on each pane.
+- Arithmetic (Lin) or logarithmic (Log) price scale per screen.
 - Watchlist saved locally.
 
 Single static file (`index.html`) using [Lightweight Charts](https://github.com/tradingview/lightweight-charts) 5.0.9.
