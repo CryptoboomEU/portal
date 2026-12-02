@@ -143,6 +143,10 @@ details.api pre{background:#0a0d11;border:1px solid var(--line);border-radius:6p
 .lgb.on{color:#fff;background:var(--acc);border-color:var(--acc)}
 .lgb:disabled{opacity:.3;cursor:default}
 @media(max-width:760px){.menu{position:fixed;left:12px;right:12px;top:auto;min-width:0}}
+.kw{position:relative;display:block}
+.kw input{padding-right:42px}
+.eye{position:absolute;right:4px;top:50%;transform:translateY(-50%);background:none;border:0;cursor:pointer;color:var(--mute);font-size:15px;padding:4px 8px;filter:grayscale(1)}
+.eye.on{filter:none}
 </style>
 </head>
 <body>
@@ -162,7 +166,7 @@ details.api pre{background:#0a0d11;border:1px solid var(--line);border-radius:6p
 <dialog id="dlg">
   <form method="dialog" id="sf">
     <h3>Settings</h3>
-    <label class="k">Twelve Data API key (for US stocks)<input id="s_key" placeholder="paste key" autocomplete="off"></label>
+    <label class="k">Twelve Data API key (for US stocks)<span class="kw"><input id="s_key" type="password" placeholder="paste key" autocomplete="off" spellcheck="false"><button type="button" class="eye" id="s_eye" title="Show key" aria-label="Show key">👁</button></span></label>
     <p>Free tier: 800 requests a day, 8 a minute. Get one at <a href="https://twelvedata.com/register" target="_blank" rel="noopener">twelvedata.com/register</a>. Crypto needs no key.</p>
     <label>SMA 1<input id="s_sma1" type="number" min="2" max="500"></label>
     <label>SMA 2<input id="s_sma2" type="number" min="2" max="500"></label>
@@ -653,6 +657,8 @@ function openSettings(){
   $('dlg').showModal();
 }
 $('gear').onclick = openSettings;
+$('s_eye').onclick = () => { const i=$('s_key'), show=i.type==='password'; i.type=show?'text':'password'; $('s_eye').classList.toggle('on',show); $('s_eye').title=show?'Hide key':'Show key'; };
+$('dlg').addEventListener('close', () => { $('s_key').type='password'; $('s_eye').classList.remove('on'); });
 $('dlg').addEventListener('close', () => {
   if ($('dlg').returnValue !== 'ok') return;
   const n=(id,d)=>{ const x=+$(id).value; return x>0?x:d; }, P=S.p;
