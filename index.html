@@ -147,6 +147,16 @@ details.api pre{background:#0a0d11;border:1px solid var(--line);border-radius:6p
 .kw input{padding-right:42px}
 .eye{position:absolute;right:4px;top:50%;transform:translateY(-50%);background:none;border:0;cursor:pointer;color:var(--mute);font-size:15px;padding:4px 8px;filter:grayscale(1)}
 .eye.on{filter:none}
+.lgt{pointer-events:auto;background:none;border:0;color:var(--mute);cursor:pointer;padding:0 4px;margin-left:4px;font-size:12px;vertical-align:1px}
+.lgt:hover{color:var(--ink)}
+body.lgmin .legend .more{display:none}
+body.lgmin .legend{padding:2px 6px}
+#wlBtn.on{color:var(--ink);border-color:var(--mute)}
+body.wlhide main{grid-template-columns:minmax(0,1fr)}
+body.wlhide aside{display:none}
+aside h2{display:flex;align-items:center}
+aside h2 button{margin-left:auto;background:none;border:0;color:var(--mute);cursor:pointer;font-size:14px;padding:0 4px}
+aside h2 button:hover{color:var(--ink)}
 </style>
 </head>
 <body>
@@ -156,12 +166,13 @@ details.api pre{background:#0a0d11;border:1px solid var(--line);border-radius:6p
   <div class="dd" id="ddInd"><button class="ddb" type="button" id="indBtn" title="Indicators of the selected screen"><span class="fx">ƒx</span> Indicators</button><div class="menu" id="indMenu"></div></div>
   <div class="dd" id="ddLay"><button class="ddb" type="button" id="layBtn" title="Number of screens">1 screen</button><div class="menu" id="layMenu"></div></div>
   <span class="sp"></span>
+  <button class="ico" id="wlBtn" type="button" title="Show or hide the watchlist">☰</button>
   <button class="ico" id="gear" type="button" title="Settings">⚙</button>
 </header>
 <main>
   <div id="wrap"><div id="screens"></div></div>
   <div id="stats"></div>
-  <aside><h2>Watchlist</h2><div id="wl"></div></aside>
+  <aside><h2>Watchlist<button type="button" id="wlClose" title="Hide the watchlist">»</button></h2><div id="wl"></div></aside>
 </main>
 <dialog id="dlg">
   <form method="dialog" id="sf">
@@ -244,7 +255,9 @@ let S = {
   cu: store.get('cu',[]),
   n: store.get('n',1),
   act: 0,
-  scr: store.get('scr',null)
+  scr: store.get('scr',null),
+  lgmin: store.get('lgmin',false),
+  wlhide: store.get('wlhide',false)
 };
 if (!Array.isArray(S.scr)){ /* migrate single-chart settings */
   const ind = store.get('ind',{vol:true,sma1:true,sma2:true,rsi:true});
@@ -254,7 +267,7 @@ if (!Array.isArray(S.scr)){ /* migrate single-chart settings */
 S.cu = S.cu.map(({id,name,code})=>({id,name,code}));
 S.scr.forEach(c=>{ if(!c.logs) c.logs = c.log ? {main:true} : {}; delete c.log; });
 S.n = Math.min(MAXN, Math.max(1, +S.n||1));
-const save = () => { ['sym','wl','p','cu','n'].forEach(k=>store.set(k,S[k])); store.set('scr',S.scr.map(c=>({tf:c.tf, ind:c.ind, order:c.order||[], logs:c.logs||{}}))); };
+const save = () => { ['sym','wl','p','cu','n','lgmin','wlhide'].forEach(k=>store.set(k,S[k])); store.set('scr',S.scr.map(c=>({tf:c.tf, ind:c.ind, order:c.order||[], logs:c.logs||{}}))); };
 function ensureScreens(){ while(S.scr.length<S.n){ const d=DEF_SCR[S.scr.length]||DEF_SCR[0]; S.scr.push({tf:d.tf, ind:Object.assign({},d.ind), order:[], logs:{}}); } }
 ensureScreens();
 
@@ -531,7 +544,7 @@ class Screen {
   }
   legend(i){
     const L=this.q('.legend'), bars=this.bars, ind=this.cfg.ind;
-    if (!bars.length){ L.innerHTML=`<div class="t">${esc(S.sym)} <span class="s">${esc(this.cfg.tf)}</span></div>`; return; }
+    if (!bars.length){ L.innerHTML=`<div class="t">${esc(S.sym)} <span class="s">${esc(this.cfg.tf)}</span><button class="lgt" data-lgt="1" title="${S.lgmin?'Show':'Hide'} chart info">${S.lgmin?'▸':'▾'}</button></div>`; return; }
     if (i<0) i = bars.length-1;
     const b = bars[i], pr = bars[i-1], ch = pr ? (b.close/pr.close-1)*100 : 0, cls = ch>=0?'up':'dn';
     const v = bars.map(x=>x.close), P=S.p, tags=[];
@@ -541,9 +554,9 @@ class Screen {
     if (ind.ema) add('EMA'+P.ema, ema(v,P.ema), css('--ema'));
     if (ind.rsi) add('RSI'+P.rsi, rsi(v,P.rsi), '#b39ddb');
     if (ind.stoch){ const st=stoch(bars,...P.stoch); add('Stoch %K', st.k, css('--ema')); add('%D', st.d, '#ff9f43'); }
-    L.innerHTML = `<div class="t">${esc(S.sym)} <span class="s">${esc(this.cfg.tf)} · ${isCrypto(S.sym)?'Binance':'Twelve Data'}</span></div>
+    L.innerHTML = `<div class="t">${esc(S.sym)} <span class="s">${esc(this.cfg.tf)} · ${isCrypto(S.sym)?'Binance':'Twelve Data'}</span><button class="lgt" data-lgt="1" title="${S.lgmin?'Show':'Hide'} chart info">${S.lgmin?'▸':'▾'}</button></div><div class="more">
       <div>O ${fmt(b.open)} H ${fmt(b.high)} L ${fmt(b.low)} C <span class="${cls}">${fmt(b.close)} (${ch>=0?'+':''}${ch.toFixed(2)}%)</span> <span class="s">V ${fmtV(b.volume)}</span></div>
-      <div class="s">${tags.join(' &nbsp;')}</div>${this.statsHTML()}`;
+      <div class="s">${tags.join(' &nbsp;')}</div>${this.statsHTML()}</div>`;
     if (this.i===S.act) $('stats').innerHTML = this.statsHTML();
   }
   async load(){
@@ -588,6 +601,7 @@ function loadAll(){
   refreshT = setInterval(()=>screens.forEach(s=>s.refresh()), isCrypto(S.sym) ? 20000 : 120000);
 }
 $('screens').addEventListener('click', e => {
+  if (e.target.closest('[data-lgt]')){ S.lgmin=!S.lgmin; save(); applyChrome(); screens.forEach(x=>x.legend(-1)); return; }
   const lg=e.target.closest('[data-lg]'); if (lg){ const scr=screens.find(s=>s.el.contains(lg)); scr.toggleLog(lg.dataset.lg); return; }
   const mv=e.target.closest('[data-mv]'); if (mv){ const scr=screens.find(s=>s.el.contains(mv)); scr.move(mv.dataset.mv, +mv.dataset.d); return; }
   if (e.target.closest('[data-key]')) openSettings();
@@ -657,6 +671,10 @@ function openSettings(){
   $('dlg').showModal();
 }
 $('gear').onclick = openSettings;
+function applyChrome(){ document.body.classList.toggle('lgmin', !!S.lgmin); document.body.classList.toggle('wlhide', !!S.wlhide); $('wlBtn').classList.toggle('on', !S.wlhide); }
+$('wlBtn').onclick = () => { S.wlhide=!S.wlhide; save(); applyChrome(); };
+$('wlClose').onclick = () => { S.wlhide=true; save(); applyChrome(); };
+applyChrome();
 $('s_eye').onclick = () => { const i=$('s_key'), show=i.type==='password'; i.type=show?'text':'password'; $('s_eye').classList.toggle('on',show); $('s_eye').title=show?'Hide key':'Show key'; };
 $('dlg').addEventListener('close', () => { $('s_key').type='password'; $('s_eye').classList.remove('on'); });
 $('dlg').addEventListener('close', () => {
