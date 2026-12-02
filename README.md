@@ -10,7 +10,7 @@ A personal, noise-free charting page: candles, chosen indicators, a local watchl
 
 ## Features
 - Timeframes 15m, 1H, 4H, 1D, 1W, 1M.
-- Indicators: volume, SMA (2), EMA, Bollinger Bands, RSI, MACD; periods in ⚙.
+- Indicators: volume, SMA (2), EMA, Bollinger Bands, RSI, Stochastic, MACD; periods in ⚙.
 - Custom indicators (ƒx): JavaScript scripts that draw lines, histograms and buy/sell arrows, with signal statistics compared to any bar. Statistics on history, not trading advice.
 - Watchlist saved locally.
 
