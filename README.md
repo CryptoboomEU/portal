@@ -1,2 +1,19 @@
 # portal
-Personal charting portal
+
+A personal, noise-free charting page: candles, chosen indicators, a local watchlist. No accounts, no feeds, no ads.
+
+**Live:** https://cryptoboomeu.github.io/portal/
+
+## Data
+- Crypto: Binance public API (Bybit as a fallback), no key needed. Tickers like `BTCUSDT` or just `BTC`.
+- US stocks: [Twelve Data](https://twelvedata.com/register) free key (800 requests a day), pasted into ⚙ Settings. The key stays in your browser's localStorage.
+
+## Features
+- Timeframes 15m, 1H, 4H, 1D, 1W, 1M.
+- Indicators: volume, SMA (2), EMA, Bollinger Bands, RSI, MACD; periods in ⚙.
+- Custom indicators (ƒx): JavaScript scripts that draw lines, histograms and buy/sell arrows, with signal statistics compared to any bar. Statistics on history, not trading advice.
+- Watchlist saved locally.
+
+Single static file (`index.html`) using [Lightweight Charts](https://github.com/tradingview/lightweight-charts) 5.0.9.
+
+![desktop](docs/screenshot-desktop.png)

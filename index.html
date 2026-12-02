@@ -1,0 +1,559 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Charts</title>
+<style>
+:root{--bg:#0d1014;--panel:#141920;--line:#222a33;--ink:#d7dde4;--mute:#7c8794;--up:#26a69a;--down:#ef5350;--acc:#4c8dff;--sma1:#f5c542;--sma2:#c77dff;--ema:#4c8dff;--bb:#5f7a99}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--ink);font:14px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;display:grid;grid-template-rows:auto 1fr;overflow:hidden}
+button,input{font:inherit;color:inherit}
+header{position:relative;display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:8px max(12px,env(safe-area-inset-left,0px));border-bottom:1px solid var(--line);background:var(--panel)}
+.sym{display:flex;gap:4px;align-items:center}
+#q{width:130px;background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:7px 9px;font-size:16px;text-transform:uppercase;font-weight:600}
+#q:focus{outline:none;border-color:var(--acc)}
+.grp{display:flex;background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:2px;gap:2px;flex-wrap:wrap}
+.grp button{background:none;border:0;border-radius:4px;padding:5px 9px;cursor:pointer;color:var(--mute);white-space:nowrap}
+.grp button:hover{color:var(--ink)}
+.grp button.on{background:var(--line);color:var(--ink)}
+.ico{background:none;border:1px solid var(--line);border-radius:6px;padding:6px 9px;cursor:pointer;color:var(--mute)}
+.ico:hover,.ico.on{color:var(--ink);border-color:var(--mute)}
+#star.on{color:var(--sma1);border-color:var(--sma1)}
+.sp{flex:1}
+main{display:grid;grid-template-columns:minmax(0,1fr) 230px;min-height:0}
+#wrap{position:relative;min-height:0}
+#chart{position:absolute;inset:0}
+#legend{position:absolute;left:10px;top:8px;z-index:3;pointer-events:none;font-variant-numeric:tabular-nums;line-height:1.5}
+#legend .t{font-size:16px;font-weight:700}
+#legend .s{color:var(--mute);font-size:12px}
+#msg{position:absolute;inset:0;display:grid;place-items:center;z-index:4;padding:20px;text-align:center;color:var(--mute)}
+#msg[hidden]{display:none}
+#msg .box{max-width:420px;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:18px}
+aside{border-left:1px solid var(--line);background:var(--panel);overflow:auto;padding-bottom:env(safe-area-inset-bottom,0px)}
+aside h2{font-size:12px;font-weight:600;color:var(--mute);margin:0;padding:10px 12px 6px}
+.row{display:grid;grid-template-columns:1fr auto auto;gap:8px;align-items:center;padding:7px 12px;cursor:pointer;border-left:2px solid transparent}
+.row:hover{background:#1a2029}
+.row.on{border-left-color:var(--acc);background:#1a2029}
+.row b{font-weight:600}
+.row .p{font-variant-numeric:tabular-nums;text-align:right}
+.row .c{font-variant-numeric:tabular-nums;text-align:right;width:58px;font-size:12px}
+.row b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.row .x{grid-column:4;color:var(--mute);opacity:0;border:0;background:none;cursor:pointer;padding:0 2px}
+.row{grid-template-columns:1fr auto auto 14px}
+.row:hover .x{opacity:1}
+.up{color:var(--up)}.dn{color:var(--down)}
+dialog{background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:10px;width:min(420px,92vw);padding:18px}
+dialog::backdrop{background:#0009}
+dialog h3{margin:0 0 12px;font-size:16px}
+dialog label{display:grid;grid-template-columns:1fr 110px;gap:10px;align-items:center;margin:8px 0;color:var(--mute)}
+dialog input{background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:6px 8px;font-size:16px;width:100%}
+dialog .k{grid-template-columns:1fr}
+dialog p{color:var(--mute);font-size:13px;margin:6px 0 0}
+dialog a{color:var(--acc)}
+.btns{display:flex;justify-content:flex-end;gap:8px;margin-top:14px}
+.btn{background:var(--acc);border:0;border-radius:6px;padding:7px 14px;cursor:pointer;color:#fff}
+.btn.g{background:var(--line);color:var(--ink)}
+#legend{max-width:min(760px,calc(100% - 90px));background:#0d1014d9;padding:4px 8px;border-radius:6px;left:4px;top:4px}
+#legend .st{font-size:12px;color:var(--mute);margin-top:4px}
+#stats{display:none}
+#stats .st{font-size:13px;color:var(--mute);padding:8px 12px;border-top:1px solid var(--line)}
+#stats .st b{color:var(--ink)}
+#stats .err{color:var(--down);font-size:13px;padding:8px 12px}
+#legend .st b{color:var(--ink);font-weight:600}
+#legend .err{color:var(--down);font-size:12px}
+.grp button.cu{color:#9fb7d9}
+.grp button.cu.on{color:#e3ecf8;background:#22324a}
+#cdlg{width:min(860px,96vw);max-height:92svh}
+.cwrap{display:grid;grid-template-columns:190px minmax(0,1fr);gap:14px}
+.clist{display:flex;flex-direction:column;gap:4px}
+.clist .it{display:flex;align-items:center;gap:6px;padding:6px 8px;border-radius:6px;cursor:pointer;color:var(--mute)}
+.clist .it.sel{background:var(--line);color:var(--ink)}
+.clist .it input{width:auto}
+.clist select{background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:6px;padding:6px;font:inherit;margin-top:6px}
+#c_name{margin-bottom:8px}
+#c_code{width:100%;height:300px;background:#0a0d11;color:#d7e3f0;border:1px solid var(--line);border-radius:6px;padding:10px;font:13px/1.5 ui-monospace,Menlo,Consolas,monospace;resize:vertical;tab-size:2}
+#c_out{font-size:13px;margin-top:6px;min-height:1.4em;white-space:pre-wrap}
+#c_out.bad{color:var(--down)}#c_out.ok{color:var(--up)}
+details.api{margin-top:8px;color:var(--mute);font-size:13px}
+details.api pre{background:#0a0d11;border:1px solid var(--line);border-radius:6px;padding:10px;overflow-x:auto;font:12px/1.5 ui-monospace,Menlo,Consolas,monospace;color:#c9d4e0}
+.btns .l{margin-right:auto}
+.btn.r{background:none;border:1px solid #5a2a2a;color:var(--down)}
+@media(max-width:760px){
+  .cwrap{grid-template-columns:1fr}
+  #c_code{height:240px}
+
+  body{overflow:auto;grid-template-rows:auto auto}
+  main{grid-template-columns:1fr;grid-template-rows:62svh auto auto}
+  #stats{display:block}
+  #legend .st,#legend .err{display:none}
+  aside{border-left:0;border-top:1px solid var(--line)}
+  .row .x{opacity:1}
+  #q{width:110px}
+  .sym{order:0}.tools{order:1;margin-left:auto}#tf{order:2}#ind{order:3}
+  .sp{display:none}
+  .grp button{padding:5px 7px}
+  #legend{font-size:12px;background:#0d1014cc;padding:2px 6px;border-radius:6px;right:70px}
+  #legend .t{font-size:14px}
+  #legend div.s{display:none}
+}
+</style>
+</head>
+<body>
+<header>
+  <form class="sym" id="f"><input id="q" autocomplete="off" spellcheck="false" placeholder="Ticker" aria-label="Ticker"><button class="ico" id="star" type="button" title="Add to watchlist">★</button></form>
+  <div class="grp" id="tf"></div>
+  <div class="grp" id="ind"></div>
+  <span class="sp"></span>
+  <div class="tools"><button class="ico" id="fx" title="Custom indicators">ƒx</button> <button class="ico" id="gear" title="Settings">⚙</button></div>
+</header>
+<main>
+  <div id="wrap"><div id="chart"></div><div id="legend"></div><div id="msg" hidden></div></div>
+  <div id="stats"></div>
+  <aside><h2>Watchlist</h2><div id="wl"></div></aside>
+</main>
+<dialog id="dlg">
+  <form method="dialog" id="sf">
+    <h3>Settings</h3>
+    <label class="k">Twelve Data API key (for US stocks)<input id="s_key" placeholder="paste key" autocomplete="off"></label>
+    <p>Free tier: 800 requests a day, 8 a minute. Get one at <a href="https://twelvedata.com/register" target="_blank" rel="noopener">twelvedata.com/register</a>. Crypto needs no key.</p>
+    <label>SMA 1<input id="s_sma1" type="number" min="2" max="500"></label>
+    <label>SMA 2<input id="s_sma2" type="number" min="2" max="500"></label>
+    <label>EMA<input id="s_ema" type="number" min="2" max="500"></label>
+    <label>Bollinger period<input id="s_bbp" type="number" min="2" max="200"></label>
+    <label>Bollinger σ<input id="s_bbk" type="number" min="0.5" max="5" step="0.1"></label>
+    <label>RSI<input id="s_rsi" type="number" min="2" max="100"></label>
+    <label>MACD (fast, slow, signal)<input id="s_macd" placeholder="12,26,9"></label>
+    <div class="btns"><button class="btn g" value="cancel">Cancel</button><button class="btn" value="ok" id="s_ok">Save</button></div>
+  </form>
+</dialog>
+<dialog id="cdlg">
+  <h3>Custom indicators</h3>
+  <div class="cwrap">
+    <div class="clist"><div id="c_list"></div><button class="btn g" id="c_new" type="button">+ New</button>
+      <select id="c_tpl"><option value="">From template…</option></select></div>
+    <div>
+      <input id="c_name" placeholder="Name (shown on the button)">
+      <textarea id="c_code" spellcheck="false"></textarea>
+      <div id="c_out"></div>
+      <details class="api"><summary>How to write a script</summary><pre>Available inside the script:
+  bars                     array of candles {time, open, high, low, close, volume}
+  open high low close volume  number arrays of the same length
+  ta.sma(x,n) ta.ema(x,n) ta.rsi(x,n) ta.stdev(x,n)
+  ta.macd(x,12,26,9) → {macd, signal, hist}
+  ta.bb(x,20,2) → {mid, upper, lower}
+  ta.atr(n)  ta.highest(x,n) ta.lowest(x,n)
+  ta.change(x,n) → x[i]-x[i-n]   ta.roc(x,n) → % change
+  ta.crossover(a,b) ta.crossunder(a,b) → true/false array (b can be a number)
+
+The script returns an object (every field optional):
+  return {
+    pane: 'price' | 'new',          // on the price chart or in its own pane (default 'new')
+    lines: [arr, {data: arr, color: '#f5c542', width: 2, title: 'My line', dashed: true}],
+    hist: arr | {data: arr, color},  // histogram, colored by sign unless set
+    levels: [70, 30],                // horizontal levels
+    buy: boolArr, sell: boolArr,     // arrows on the chart + stats
+    hold: 10                         // bars after a signal to measure the outcome
+  }
+Use null for empty values. Arrays have one value per candle.</pre></details>
+      <div class="btns"><button class="btn r l" id="c_del" type="button">Delete</button><button class="btn g" id="c_close" type="button">Close</button><button class="btn g" id="c_test" type="button">Test</button><button class="btn" id="c_save" type="button">Save and show</button></div>
+    </div>
+  </div>
+</dialog>
+<script src="https://cdn.jsdelivr.net/npm/lightweight-charts@5.0.9/dist/lightweight-charts.standalone.production.js"></script>
+<script>
+{
+const LW = window.LightweightCharts;
+const $ = id => document.getElementById(id);
+const store = {
+  get(k, d){ try{ const v = localStorage.getItem('tp_'+k); return v==null ? d : JSON.parse(v); }catch(e){ return d; } },
+  set(k, v){ try{ localStorage.setItem('tp_'+k, JSON.stringify(v)); }catch(e){} }
+};
+const TFS = [['15m','15m','15min'],['1H','1h','1h'],['4H','4h','4h'],['1D','1d','1day'],['1W','1w','1week'],['1M','1M','1month']];
+const INDS = [['vol','Volume'],['sma1','SMA'],['sma2','SMA'],['ema','EMA'],['bb','BB'],['rsi','RSI'],['macd','MACD']];
+const DEF_P = {key:'', sma1:50, sma2:200, ema:20, bbp:20, bbk:2, rsi:14, macd:[12,26,9]};
+const CRYPTO_BASES = new Set('BTC ETH SOL BNB XRP DOGE ADA TON AVAX LINK DOT LTC TRX SUI PEPE SHIB NEAR APT ARB OP UNI ATOM XLM BCH ETC FIL HBAR INJ TIA WIF'.split(' '));
+
+let S = {
+  sym: store.get('sym','BTCUSDT'),
+  tf: store.get('tf','1D'),
+  ind: store.get('ind',{vol:true,sma1:true,sma2:true,ema:false,bb:false,rsi:true,macd:false}),
+  wl: store.get('wl',['BTCUSDT','ETHUSDT','SOLUSDT','SPY','QQQ','AAPL','NVDA','MSFT']),
+  p: Object.assign({}, DEF_P, store.get('p',{})),
+  cu: store.get('cu',[])
+};
+const save = () => { store.set('sym',S.sym); store.set('tf',S.tf); store.set('ind',S.ind); store.set('wl',S.wl); store.set('p',S.p); store.set('cu',S.cu); };
+
+function norm(s){
+  s = (s||'').toUpperCase().replace(/[^A-Z0-9.\-\/]/g,'').replace('/','');
+  if (CRYPTO_BASES.has(s)) s += 'USDT';
+  return s;
+}
+const isCrypto = s => /(USDT|USDC|FDUSD|BUSD)$/.test(s) || (/(BTC|ETH)$/.test(s) && s.length>5);
+
+/* ---------- data ---------- */
+async function getJSON(url){
+  let r;
+  try{ r = await fetch(url); }catch(e){ const x = new Error(e.message||'Network error'); x.net = true; throw x; }
+  let j = null; try{ j = await r.json(); }catch(e){}
+  if (!r.ok) throw new Error((j && (j.msg||j.message)) || ('HTTP '+r.status));
+  return j;
+}
+const BIN = ['https://data-api.binance.vision','https://api.binance.com'];
+async function binance(path){
+  let err;
+  for (const h of BIN){ try{ return await getJSON(h+path); }catch(e){ err = e; } }
+  throw err;
+}
+const BYBIT_TF = {'15m':'15','1H':'60','4H':'240','1D':'D','1W':'W','1M':'M'};
+async function bybitBars(sym, tf){
+  const j = await getJSON(`https://api.bybit.com/v5/market/kline?category=spot&symbol=${sym}&interval=${BYBIT_TF[tf]}&limit=1000`);
+  if (j.retCode) throw new Error(j.retMsg||'Bybit error');
+  return j.result.list.slice().reverse().map(r=>({time:Math.floor(+r[0]/1000), open:+r[1], high:+r[2], low:+r[3], close:+r[4], volume:+r[5]}));
+}
+async function loadBars(sym, tf){
+  const t = TFS.find(x=>x[0]===tf);
+  if (isCrypto(sym)){
+    let k;
+    try{ k = await binance(`/api/v3/klines?symbol=${sym}&interval=${t[1]}&limit=1000`); }
+    catch(e){ try{ return await bybitBars(sym, tf); }catch(e2){ if (e.net && e2.net) throw e; throw e.net ? e2 : e; } }
+    return k.map(r=>({time:Math.floor(r[0]/1000), open:+r[1], high:+r[2], low:+r[3], close:+r[4], volume:+r[5]}));
+  }
+  if (!S.p.key) { const e = new Error('nokey'); e.nokey = true; throw e; }
+  const j = await getJSON(`https://api.twelvedata.com/time_series?symbol=${encodeURIComponent(sym)}&interval=${t[2]}&outputsize=5000&apikey=${encodeURIComponent(S.p.key)}`);
+  if (j.status === 'error') throw new Error(j.message || 'Twelve Data error');
+  const intraday = /min|h$/.test(t[2]);
+  return j.values.slice().reverse().map(v=>({
+    time: intraday ? Math.floor(Date.parse(v.datetime.replace(' ','T')+'Z')/1000) : v.datetime.slice(0,10),
+    open:+v.open, high:+v.high, low:+v.low, close:+v.close, volume:+(v.volume||0)
+  }));
+}
+
+/* ---------- indicators ---------- */
+function sma(v,p){ const o=new Array(v.length).fill(null); let s=0; for(let i=0;i<v.length;i++){ s+=v[i]; if(i>=p) s-=v[i-p]; if(i>=p-1) o[i]=s/p; } return o; }
+function ema(v,p){ const o=new Array(v.length).fill(null), k=2/(p+1); let e=null, s=0, n=0;
+  for(let i=0;i<v.length;i++){ if(v[i]==null) continue; if(e==null){ s+=v[i]; n++; if(n===p){ e=s/p; o[i]=e; } } else { e=v[i]*k+e*(1-k); o[i]=e; } } return o; }
+function bb(v,p,k){ const m=sma(v,p), up=[], lo=[];
+  for(let i=0;i<v.length;i++){ if(m[i]==null){up.push(null);lo.push(null);continue;} let q=0; for(let j=i-p+1;j<=i;j++) q+=(v[j]-m[i])**2; const sd=Math.sqrt(q/p); up.push(m[i]+k*sd); lo.push(m[i]-k*sd); }
+  return {m,up,lo}; }
+function rsi(v,p){ const o=new Array(v.length).fill(null); let g=0,l=0;
+  for(let i=1;i<v.length;i++){ const d=v[i]-v[i-1], G=Math.max(d,0), L=Math.max(-d,0);
+    if(i<=p){ g+=G; l+=L; if(i===p){ g/=p; l/=p; o[i]=l===0?100:100-100/(1+g/l); } }
+    else { g=(g*(p-1)+G)/p; l=(l*(p-1)+L)/p; o[i]=l===0?100:100-100/(1+g/l); } }
+  return o; }
+function macd(v,f,s,sg){ const a=ema(v,f), b=ema(v,s), m=v.map((_,i)=>a[i]!=null&&b[i]!=null?a[i]-b[i]:null), sig=ema(m,sg);
+  return {m, sig, h:m.map((x,i)=>x!=null&&sig[i]!=null?x-sig[i]:null)}; }
+function stdev(v,p){ const m=sma(v,p); return v.map((_,i)=>{ if(m[i]==null) return null; let q=0; for(let j=i-p+1;j<=i;j++) q+=(v[j]-m[i])**2; return Math.sqrt(q/p); }); }
+function makeTA(B){
+  const H=B.map(b=>b.high), L=B.map(b=>b.low), C=B.map(b=>b.close);
+  const win=(v,n,f)=>v.map((_,i)=>{ if(i<n-1) return null; let r=v[i]; for(let j=i-n+1;j<=i;j++){ if(v[j]==null) return null; r=f(r,v[j]); } return r; });
+  const at=(b,i)=>typeof b==='number'?b:b[i];
+  return {
+    sma, ema, rsi, stdev,
+    macd:(v,f=12,s=26,g=9)=>{ const m=macd(v,f,s,g); return {macd:m.m, signal:m.sig, hist:m.h}; },
+    bb:(v,p=20,k=2)=>{ const b=bb(v,p,k); return {mid:b.m, upper:b.up, lower:b.lo}; },
+    highest:(v,n)=>win(v,n,Math.max), lowest:(v,n)=>win(v,n,Math.min),
+    change:(v,n=1)=>v.map((x,i)=>i>=n&&x!=null&&v[i-n]!=null?x-v[i-n]:null),
+    roc:(v,n=1)=>v.map((x,i)=>i>=n&&x!=null&&v[i-n]?(x/v[i-n]-1)*100:null),
+    atr:(n=14)=>{ const tr=B.map((b,i)=>i?Math.max(b.high-b.low,Math.abs(b.high-C[i-1]),Math.abs(b.low-C[i-1])):b.high-b.low); return ema(tr,n); },
+    crossover:(a,b)=>a.map((x,i)=>i>0&&x!=null&&a[i-1]!=null&&at(b,i)!=null&&at(b,i-1)!=null&&a[i-1]<=at(b,i-1)&&x>at(b,i)),
+    crossunder:(a,b)=>a.map((x,i)=>i>0&&x!=null&&a[i-1]!=null&&at(b,i)!=null&&at(b,i-1)!=null&&a[i-1]>=at(b,i-1)&&x<at(b,i))
+  };
+}
+function runCustom(code, B){
+  const f = new Function('bars','open','high','low','close','volume','time','ta','"use strict";\n'+code);
+  const r = f(B, B.map(b=>b.open), B.map(b=>b.high), B.map(b=>b.low), B.map(b=>b.close), B.map(b=>b.volume), B.map(b=>b.time), makeTA(B));
+  if (!r || typeof r!=='object') throw new Error('The script must return an object: return { lines: [...] }');
+  const arr = (x,what)=>{ if(!Array.isArray(x)) throw new Error(what+': must be an array'); return x.map(v=>v==null||v===false||!isFinite(v)?null:+v); };
+  const lines = (r.lines||[]).map((l,k)=>Array.isArray(l)?{data:arr(l,'lines['+k+']')}:Object.assign({},l,{data:arr(l.data,'lines['+k+'].data')}));
+  const hist = r.hist==null?null:Array.isArray(r.hist)?{data:arr(r.hist,'hist')}:Object.assign({},r.hist,{data:arr(r.hist.data,'hist.data')});
+  const bool = x=>Array.isArray(x)?x.map(Boolean):null;
+  return {pane:r.pane==='price'?'price':'new', lines, hist, levels:Array.isArray(r.levels)?r.levels.filter(isFinite):[], buy:bool(r.buy), sell:bool(r.sell), hold:Math.max(1,Math.round(+r.hold||10))};
+}
+function sigStats(B, sig, hold, dir){
+  const C=B.map(b=>b.close), rs=[];
+  sig.forEach((on,i)=>{ if(on && i+hold<C.length) rs.push((C[i+hold]/C[i]-1)*100); });
+  const total = sig.filter(Boolean).length;
+  if(!rs.length) return {total, n:0};
+  const s=rs.slice().sort((a,b)=>a-b), med=s.length%2?s[(s.length-1)/2]:(s[s.length/2-1]+s[s.length/2])/2;
+  const base=[]; for(let i=0;i+hold<C.length;i++) base.push((C[i+hold]/C[i]-1)*100);
+  return {total, n:rs.length, avg:rs.reduce((a,b)=>a+b,0)/rs.length, med, win:rs.filter(x=>x*dir>0).length/rs.length*100,
+    base:base.reduce((a,b)=>a+b,0)/base.length, bwin:base.filter(x=>x*dir>0).length/base.length*100};
+}
+const PAL=['#f5c542','#4cc9f0','#ff8fab','#a3e635','#c77dff','#ff9f43'];
+const pts = (bars, arr) => bars.map((b,i)=>arr[i]==null?null:{time:b.time,value:arr[i]}).filter(Boolean);
+
+/* ---------- chart ---------- */
+let chart=null, ser={}, bars=[], refreshT=null, loadId=0, cser={}, cres={}, mk=null;
+function css(n){ return getComputedStyle(document.documentElement).getPropertyValue(n).trim(); }
+function build(){
+  if (chart) chart.remove();
+  ser = {}; cser = {};
+  const up=css('--up'), dn=css('--down');
+  chart = LW.createChart($('chart'), {
+    autoSize:true,
+    layout:{background:{color:css('--bg')}, textColor:css('--mute'), fontSize:12, attributionLogo:false, panes:{separatorColor:css('--line'), separatorHoverColor:'#2c3540'}},
+    grid:{vertLines:{color:'#161b22'}, horzLines:{color:'#161b22'}},
+    rightPriceScale:{borderColor:css('--line')},
+    timeScale:{borderColor:css('--line'), timeVisible: !/^1[DWM]$/.test(S.tf), rightOffset:6},
+    crosshair:{mode:LW.CrosshairMode.Normal}
+  });
+  ser.c = chart.addSeries(LW.CandlestickSeries, {upColor:up, downColor:dn, borderVisible:false, wickUpColor:up, wickDownColor:dn});
+  ser.c.priceScale().applyOptions({scaleMargins:{top:0.08, bottom: S.ind.vol?0.22:0.06}});
+  const line = (color, w=1.5, extra={}) => Object.assign({color, lineWidth:w, priceLineVisible:false, lastValueVisible:false, crosshairMarkerVisible:false}, extra);
+  if (S.ind.vol){ ser.vol = chart.addSeries(LW.HistogramSeries, {priceScaleId:'vol', priceFormat:{type:'volume'}, priceLineVisible:false, lastValueVisible:false}); chart.priceScale('vol').applyOptions({scaleMargins:{top:0.82,bottom:0}}); }
+  if (S.ind.bb){ const c=css('--bb'); ser.bbu=chart.addSeries(LW.LineSeries,line(c,1)); ser.bbm=chart.addSeries(LW.LineSeries,line(c,1,{lineStyle:2})); ser.bbl=chart.addSeries(LW.LineSeries,line(c,1)); }
+  if (S.ind.sma1) ser.sma1 = chart.addSeries(LW.LineSeries, line(css('--sma1')));
+  if (S.ind.sma2) ser.sma2 = chart.addSeries(LW.LineSeries, line(css('--sma2')));
+  if (S.ind.ema) ser.ema = chart.addSeries(LW.LineSeries, line(css('--ema')));
+  let pane = 1;
+  if (S.ind.rsi){ ser.rsi = chart.addSeries(LW.LineSeries, line('#b39ddb',1.5,{lastValueVisible:true, priceFormat:{type:'price',precision:1,minMove:0.1}}), pane++);
+    ser.rsi.createPriceLine({price:70,color:'#4a5562',lineStyle:2,lineWidth:1,axisLabelVisible:false}); ser.rsi.createPriceLine({price:30,color:'#4a5562',lineStyle:2,lineWidth:1,axisLabelVisible:false}); }
+  if (S.ind.macd){ ser.mh = chart.addSeries(LW.HistogramSeries,{priceLineVisible:false,lastValueVisible:false}, pane); ser.mm = chart.addSeries(LW.LineSeries,line(css('--ema')),pane); ser.ms = chart.addSeries(LW.LineSeries,line('#ff9f43'),pane); pane++; }
+  mk = LW.createSeriesMarkers(ser.c, []);
+  stretch();
+  chart.subscribeCrosshairMove(p => legend(p && p.time!=null ? bars.findIndex(b=>b.time===p.time) : -1));
+}
+function stretch(){ const ps = chart.panes(); if (ps.length>1){ ps[0].setStretchFactor(ps.length===2?3:Math.max(2.4,ps.length*0.8)); for(let i=1;i<ps.length;i++) ps[i].setStretchFactor(1); } }
+function renderCustom(){
+  const up=css('--up'), dn=css('--down'), marks=[]; cres={};
+  const line = (color, w, dashed) => ({color, lineWidth:w||1.5, lineStyle:dashed?2:0, priceLineVisible:false, lastValueVisible:false, crosshairMarkerVisible:false});
+  let ci=0, added=false;
+  for (const c of S.cu){ if(!c.on) continue; ci++;
+    let r; try{ r = runCustom(c.code, bars); }catch(e){ cres[c.id]={err:e.message}; continue; }
+    const shape = r.pane+'|'+r.lines.length+'|'+(r.hist?1:0)+'|'+r.levels.join(',');
+    let o = cser[c.id];
+    if (o && o.shape!==shape){ o.list.forEach(x=>chart.removeSeries(x)); o=null; }
+    if (!o){
+      const pane = r.pane==='price' ? 0 : chart.panes().length;
+      o = {shape, lines:[], hist:null, list:[]};
+      if (r.hist){ o.hist = chart.addSeries(LW.HistogramSeries,{priceLineVisible:false,lastValueVisible:false}, pane); o.list.push(o.hist); }
+      r.lines.forEach((l,k)=>{ const s = chart.addSeries(LW.LineSeries, line(l.color||PAL[(ci-1+k)%PAL.length], l.width, l.dashed), pane); o.lines.push(s); o.list.push(s); });
+      const host = o.lines[0]||o.hist;
+      if (host) r.levels.forEach(v=>host.createPriceLine({price:v,color:'#4a5562',lineStyle:2,lineWidth:1,axisLabelVisible:false}));
+      cser[c.id]=o; added=true;
+    }
+    r.lines.forEach((l,k)=>o.lines[k].setData(pts(bars,l.data)));
+    if (o.hist){ const hc=r.hist.color; o.hist.setData(bars.map((b,i)=>r.hist.data[i]==null?null:{time:b.time,value:r.hist.data[i],color:hc||(r.hist.data[i]>=0?up+'aa':dn+'aa')}).filter(Boolean)); }
+    if (r.buy) r.buy.forEach((on,i)=>on&&bars[i]&&marks.push({time:bars[i].time,position:'belowBar',color:up,shape:'arrowUp',size:1}));
+    if (r.sell) r.sell.forEach((on,i)=>on&&bars[i]&&marks.push({time:bars[i].time,position:'aboveBar',color:dn,shape:'arrowDown',size:1}));
+    cres[c.id] = {name:c.name, hold:r.hold, buy:r.buy&&sigStats(bars,r.buy,r.hold,1), sell:r.sell&&sigStats(bars,r.sell,r.hold,-1)};
+  }
+  for (const id in cser) if (!cres[id] || cres[id].err){ cser[id].list.forEach(x=>chart.removeSeries(x)); delete cser[id]; }
+  const key = t => typeof t==='string' ? Date.parse(t)/1000 : t;
+  mk.setMarkers(marks.sort((a,b)=>key(a.time)-key(b.time)));
+  if (added) stretch();
+}
+function setData(fit){
+  const v = bars.map(b=>b.close), P = S.p, up=css('--up'), dn=css('--down');
+  const prec = v.length ? (Math.max(...v.slice(-20)) < 1 ? 6 : Math.max(...v.slice(-20)) < 10 ? 4 : 2) : 2;
+  ser.c.applyOptions({priceFormat:{type:'price', precision:prec, minMove:1/10**prec}});
+  ser.c.setData(bars.map(({time,open,high,low,close})=>({time,open,high,low,close})));
+  if (ser.vol) ser.vol.setData(bars.map(b=>({time:b.time, value:b.volume, color:(b.close>=b.open?up:dn)+'55'})));
+  if (ser.sma1) ser.sma1.setData(pts(bars, sma(v,P.sma1)));
+  if (ser.sma2) ser.sma2.setData(pts(bars, sma(v,P.sma2)));
+  if (ser.ema) ser.ema.setData(pts(bars, ema(v,P.ema)));
+  if (ser.bbu){ const b=bb(v,P.bbp,P.bbk); ser.bbu.setData(pts(bars,b.up)); ser.bbm.setData(pts(bars,b.m)); ser.bbl.setData(pts(bars,b.lo)); }
+  if (ser.rsi) ser.rsi.setData(pts(bars, rsi(v,P.rsi)));
+  if (ser.mm){ const m=macd(v,...P.macd); ser.mm.setData(pts(bars,m.m)); ser.ms.setData(pts(bars,m.sig));
+    ser.mh.setData(bars.map((b,i)=>m.h[i]==null?null:{time:b.time,value:m.h[i],color:m.h[i]>=0?up+'99':dn+'99'}).filter(Boolean)); }
+  renderCustom();
+  if (fit){ const n=bars.length; chart.timeScale().setVisibleLogicalRange({from:Math.max(0,n-(S.tf==='1M'?n:180)), to:n+5}); }
+  legend(-1);
+}
+const fmt = x => x==null||isNaN(x) ? '—' : Math.abs(x)>=1000 ? x.toLocaleString('en-US',{maximumFractionDigits:2}) : x<1 ? x.toPrecision(4) : x.toFixed(x<10?3:2);
+const fmtV = x => x>=1e9?(x/1e9).toFixed(2)+'B':x>=1e6?(x/1e6).toFixed(2)+'M':x>=1e3?(x/1e3).toFixed(1)+'K':String(Math.round(x));
+function legend(i){
+  const L = $('legend'); if (!bars.length){ L.textContent=''; return; }
+  if (i<0) i = bars.length-1;
+  const b = bars[i], pr = bars[i-1], ch = pr ? (b.close/pr.close-1)*100 : 0, cls = ch>=0?'up':'dn';
+  const v = bars.map(x=>x.close), P=S.p, tags=[];
+  const add = (on,name,arr,col)=>{ if(on){ const x=arr[i]; tags.push(`<span style="color:${col}">${name} ${fmt(x)}</span>`); } };
+  if (S.ind.sma1) add(1,'SMA'+P.sma1, sma(v,P.sma1), css('--sma1'));
+  if (S.ind.sma2) add(1,'SMA'+P.sma2, sma(v,P.sma2), css('--sma2'));
+  if (S.ind.ema) add(1,'EMA'+P.ema, ema(v,P.ema), css('--ema'));
+  if (S.ind.rsi) add(1,'RSI'+P.rsi, rsi(v,P.rsi), '#b39ddb');
+  L.innerHTML = `<div class="t">${esc(S.sym)} <span class="s">${esc(S.tf)} · ${isCrypto(S.sym)?'Binance':'Twelve Data'}</span></div>
+    <div>O ${fmt(b.open)} H ${fmt(b.high)} L ${fmt(b.low)} C <span class="${cls}">${fmt(b.close)} (${ch>=0?'+':''}${ch.toFixed(2)}%)</span> <span class="s">V ${fmtV(b.volume)}</span></div>
+    <div class="s">${tags.join(' &nbsp;')}</div>${statsHTML()}`;
+  $('stats').innerHTML = statsHTML();
+}
+const pc = x => (x>=0?'+':'')+x.toFixed(2)+'%';
+function statsHTML(){
+  let h='';
+  for (const c of S.cu){ const r=cres[c.id]; if(!c.on||!r) continue;
+    if (r.err){ h+=`<div class="err">${esc(c.name)}: error: ${esc(r.err)}</div>`; continue; }
+    const one=(st,label,word)=>{ if(!st) return ''; if(!st.n) return `<div>${label} ${st.total} signals, not enough history to measure</div>`;
+      return `<div>${label} <b>${st.n}</b> signal${st.n===1?'':'s'}. Price ${r.hold} bars later: avg <b>${pc(st.avg)}</b>, median ${pc(st.med)}, ${word} <b>${st.win.toFixed(0)}%</b> of the time. Any bar: avg ${pc(st.base)}, ${word} ${st.bwin.toFixed(0)}%</div>`; };
+    const t = one(r.buy,'<span class="up">▲</span>','up')+one(r.sell,'<span class="dn">▼</span>','down');
+    if (t) h+=`<div class="st"><b>${esc(c.name)}</b>${t}</div>`;
+  }
+  return h;
+}
+const esc = s => String(s).replace(/[&<>"']/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+function msg(html){ const m=$('msg'); if(!html){ m.hidden=true; m.innerHTML=''; return; } m.hidden=false; m.innerHTML='<div class="box">'+html+'</div>'; }
+
+async function load(){
+  const id = ++loadId; clearInterval(refreshT);
+  $('q').value = S.sym; syncUI(); save();
+  build(); bars=[]; legend(-1); msg('Loading…');
+  try{
+    const b = await loadBars(S.sym, S.tf); if (id!==loadId) return;
+    if (!b.length) throw new Error('No data');
+    bars = b; msg(''); setData(true);
+    const every = isCrypto(S.sym) ? 20000 : 120000;
+    refreshT = setInterval(async()=>{ try{ const nb = await loadBars(S.sym,S.tf); if(id===loadId && nb.length){ bars=nb; setData(false); } }catch(e){} }, every);
+  }catch(e){
+    if (id!==loadId) return;
+    if (e.nokey) msg('US stocks need a free Twelve Data API key.<br><br><button class="btn" id="mk">Add key</button>');
+    else if (e.net) msg('<b>No connection to the data sources.</b><br><br>The page could not reach Binance or Bybit. If you opened this file in a preview (Files, Telegram, Mail), the preview blocks internet access. Open the hosted link, or open the file in Safari or Chrome.<br><span style="font-size:12px">'+esc(e.message)+'</span>');
+    else msg('Could not load <b>'+esc(S.sym)+'</b>: '+esc(e.message)+'<br><span style="font-size:12px">Crypto: tickers like BTCUSDT. Stocks: NYSE or Nasdaq tickers like AAPL.</span>');
+    const mk=$('mk'); if(mk) mk.onclick=openSettings;
+  }
+}
+
+/* ---------- watchlist ---------- */
+let quotes = {};
+function renderWL(){
+  $('wl').innerHTML = S.wl.map(s=>{ const q=quotes[s]||{}; const c=q.ch; return `<div class="row${s===S.sym?' on':''}" data-s="${esc(s)}"><b>${esc(s.replace(/USDT$/,''))}</b><span class="p">${q.p!=null?fmt(q.p):'—'}</span><span class="c ${c==null?'':c>=0?'up':'dn'}">${c==null?'':(c>=0?'+':'')+c.toFixed(2)+'%'}</span><button class="x" title="Убрать" data-x="${esc(s)}">×</button></div>`; }).join('') || '<div class="row" style="color:var(--mute);cursor:default">Empty. Tap ★ next to a ticker.</div>';
+}
+async function quotesCrypto(){
+  const c = S.wl.filter(isCrypto); if(!c.length) return;
+  try{ const j = await binance('/api/v3/ticker/24hr?symbols='+encodeURIComponent(JSON.stringify(c)));
+    j.forEach(t=>quotes[t.symbol]={p:+t.lastPrice, ch:+t.priceChangePercent}); renderWL(); }
+  catch(e){ try{ const j = await getJSON('https://api.bybit.com/v5/market/tickers?category=spot');
+    j.result.list.forEach(t=>{ if (c.includes(t.symbol)) quotes[t.symbol]={p:+t.lastPrice, ch:+t.price24hPcnt*100}; }); renderWL(); }catch(e2){} }
+}
+async function quotesStocks(){
+  const st = S.wl.filter(s=>!isCrypto(s)).slice(0,6); if(!st.length || !S.p.key) return;
+  try{ const j = await getJSON(`https://api.twelvedata.com/quote?symbol=${encodeURIComponent(st.join(','))}&apikey=${encodeURIComponent(S.p.key)}`);
+    const one = st.length===1 ? {[st[0]]:j} : j;
+    for (const s of st){ const q=one[s]; if(q && q.close) quotes[s]={p:+q.close, ch:+q.percent_change}; }
+    renderWL(); }catch(e){}
+}
+$('wl').onclick = e => {
+  const x = e.target.closest('[data-x]'); if (x){ S.wl = S.wl.filter(s=>s!==x.dataset.x); save(); renderWL(); syncUI(); return; }
+  const r = e.target.closest('[data-s]'); if (r && r.dataset.s!==S.sym){ S.sym=r.dataset.s; load(); }
+};
+
+/* ---------- controls ---------- */
+$('tf').innerHTML = TFS.map(t=>`<button data-tf="${t[0]}">${t[0]}</button>`).join('');
+function syncUI(){
+  $('ind').innerHTML = INDS.map(([k,n])=>`<button data-i="${k}" title="${n}">${n}</button>`).join('') + S.cu.map(c=>`<button class="cu" data-c="${esc(c.id)}" title="Custom indicator">${esc(c.name)}</button>`).join('');
+  document.querySelectorAll('[data-c]').forEach(b=>b.classList.toggle('on', !!(S.cu.find(c=>c.id===b.dataset.c)||{}).on));
+  document.querySelectorAll('[data-tf]').forEach(b=>b.classList.toggle('on', b.dataset.tf===S.tf));
+  document.querySelectorAll('[data-i]').forEach(b=>{ const k=b.dataset.i, P=S.p; b.classList.toggle('on', !!S.ind[k]);
+    b.textContent = k==='sma1'?'SMA '+P.sma1 : k==='sma2'?'SMA '+P.sma2 : k==='ema'?'EMA '+P.ema : INDS.find(x=>x[0]===k)[1]; });
+  $('star').classList.toggle('on', S.wl.includes(S.sym));
+  document.querySelectorAll('.row[data-s]').forEach(r=>r.classList.toggle('on', r.dataset.s===S.sym));
+}
+$('tf').onclick = e => { const b=e.target.closest('[data-tf]'); if(b && b.dataset.tf!==S.tf){ S.tf=b.dataset.tf; load(); } };
+$('ind').onclick = e => {
+  const c=e.target.closest('[data-c]'); if(c){ const x=S.cu.find(y=>y.id===c.dataset.c); if(x){ x.on=!x.on; save(); syncUI(); if(bars.length){ renderCustom(); legend(-1); } } return; }
+  const b=e.target.closest('[data-i]'); if(!b) return; S.ind[b.dataset.i]=!S.ind[b.dataset.i]; save(); syncUI();
+  build(); if (bars.length) setData(true); };
+$('f').onsubmit = e => { e.preventDefault(); const s=norm($('q').value); if(s){ S.sym=s; load(); $('q').blur(); } };
+$('star').onclick = () => { if (S.wl.includes(S.sym)) S.wl=S.wl.filter(s=>s!==S.sym); else { S.wl.push(S.sym); quotesCrypto(); quotesStocks(); } save(); renderWL(); syncUI(); };
+function openSettings(){
+  const P=S.p; $('s_key').value=P.key; $('s_sma1').value=P.sma1; $('s_sma2').value=P.sma2; $('s_ema').value=P.ema;
+  $('s_bbp').value=P.bbp; $('s_bbk').value=P.bbk; $('s_rsi').value=P.rsi; $('s_macd').value=P.macd.join(',');
+  $('dlg').showModal();
+}
+$('gear').onclick = openSettings;
+$('dlg').addEventListener('close', () => {
+  if ($('dlg').returnValue !== 'ok') return;
+  const n=(id,d)=>{ const x=+$(id).value; return x>0?x:d; }, P=S.p;
+  const m=$('s_macd').value.split(',').map(Number);
+  S.p = {key:$('s_key').value.trim(), sma1:Math.round(n('s_sma1',P.sma1)), sma2:Math.round(n('s_sma2',P.sma2)), ema:Math.round(n('s_ema',P.ema)),
+    bbp:Math.round(n('s_bbp',P.bbp)), bbk:n('s_bbk',P.bbk), rsi:Math.round(n('s_rsi',P.rsi)), macd:m.length===3&&m.every(x=>x>0)?m.map(Math.round):P.macd};
+  save(); load(); quotesStocks();
+});
+document.addEventListener('keydown', e => { if (e.key==='/' && document.activeElement.tagName!=='INPUT'){ e.preventDefault(); $('q').select(); } });
+
+/* ---------- custom indicator editor ---------- */
+const TPL = [
+ ['SMA 50/200 cross', `// Golden cross / death cross
+const fast = ta.sma(close, 50), slow = ta.sma(close, 200);
+return {
+  pane: 'price',
+  lines: [{data: fast, color: '#f5c542', title: 'SMA50'}, {data: slow, color: '#c77dff', title: 'SMA200'}],
+  buy: ta.crossover(fast, slow),
+  sell: ta.crossunder(fast, slow),
+  hold: 20
+};`],
+ ['Distance from SMA200, %', `// How far price is above or below SMA200
+const s = ta.sma(close, 200);
+const dev = close.map((c, i) => s[i] == null ? null : (c / s[i] - 1) * 100);
+return { pane: 'new', hist: dev, levels: [0] };`],
+ ['RSI leaves oversold', `// Signal when RSI crosses back above 30
+const r = ta.rsi(close, 14);
+return {
+  pane: 'new',
+  lines: [{data: r, color: '#b39ddb'}],
+  levels: [70, 30],
+  buy: ta.crossover(r, 30),
+  sell: ta.crossunder(r, 70),
+  hold: 10
+};`],
+ ['Donchian 20 breakout', `// Close above the high of the previous 20 bars
+const n = 20;
+const hi = ta.highest(high, n), lo = ta.lowest(low, n);
+const prevHi = hi.map((_, i) => i ? hi[i-1] : null);
+const prevLo = lo.map((_, i) => i ? lo[i-1] : null);
+return {
+  pane: 'price',
+  lines: [{data: hi, color: '#4cc9f0', width: 1}, {data: lo, color: '#4cc9f0', width: 1}],
+  buy: close.map((c, i) => prevHi[i] != null && c > prevHi[i]),
+  sell: close.map((c, i) => prevLo[i] != null && c < prevLo[i]),
+  hold: 10
+};`]
+];
+$('c_tpl').innerHTML += TPL.map((t,i)=>`<option value="${i}">${esc(t[0])}</option>`).join('');
+let cSel = null;
+function cOut(t, cls){ const o=$('c_out'); o.textContent=t; o.className=cls||''; }
+function cRenderList(){
+  $('c_list').innerHTML = S.cu.map(c=>`<label class="it${c.id===cSel?' sel':''}" data-id="${esc(c.id)}"><input type="checkbox" data-on="${esc(c.id)}"${c.on?' checked':''}><span>${esc(c.name)}</span></label>`).join('') || '<div class="it">None yet</div>';
+}
+function cEdit(id){ cSel=id; const c=S.cu.find(x=>x.id===id); $('c_name').value=c?c.name:''; $('c_code').value=c?c.code:'return {\n  pane: \'new\',\n  lines: [ta.rsi(close, 14)]\n};'; $('c_del').hidden=!c; cOut(''); cRenderList(); }
+function openCustom(){ cEdit(S.cu[0]?S.cu[0].id:null); $('cdlg').showModal(); }
+$('fx').onclick = openCustom;
+$('c_close').onclick = () => $('cdlg').close();
+$('c_new').onclick = () => cEdit(null);
+$('c_tpl').onchange = e => { const t=TPL[e.target.value]; e.target.value=''; if(!t) return; cSel=null; $('c_name').value=t[0]; $('c_code').value=t[1]; $('c_del').hidden=true; cOut('Template loaded. Press Save and show.'); cRenderList(); };
+$('c_list').onclick = e => {
+  const on=e.target.closest('[data-on]'); if(on){ const c=S.cu.find(x=>x.id===on.dataset.on); c.on=on.checked; save(); syncUI(); if(bars.length){ renderCustom(); legend(-1); } return; }
+  const it=e.target.closest('[data-id]'); if(it) cEdit(it.dataset.id);
+};
+$('c_code').addEventListener('keydown', e => { if(e.key==='Tab'){ e.preventDefault(); const t=e.target, a=t.selectionStart; t.setRangeText('  ', a, t.selectionEnd, 'end'); } });
+function cTest(){
+  if(!bars.length){ cOut('No chart data to test on.', 'bad'); return false; }
+  try{ const r=runCustom($('c_code').value, bars);
+    const parts=[r.lines.length+' line(s)', r.hist?'histogram':'', r.buy?'buy signals: '+r.buy.filter(Boolean).length:'', r.sell?'sell signals: '+r.sell.filter(Boolean).length:''].filter(Boolean);
+    cOut('Works on '+bars.length+' '+S.sym+' candles: '+parts.join(', ')+'.', 'ok'); return true;
+  }catch(e){ cOut('Error: '+e.message, 'bad'); return false; }
+}
+$('c_test').onclick = cTest;
+$('c_save').onclick = () => {
+  const name=$('c_name').value.trim()||'My indicator', code=$('c_code').value;
+  if (bars.length && !cTest()) return;
+  let c=S.cu.find(x=>x.id===cSel);
+  if (c){ c.name=name; c.code=code; c.on=true; } else { c={id:'c'+Date.now().toString(36), name, code, on:true}; S.cu.push(c); cSel=c.id; }
+  if (cser[c.id]){ cser[c.id].list.forEach(x=>chart.removeSeries(x)); delete cser[c.id]; }
+  save(); syncUI(); cRenderList(); $('c_del').hidden=false;
+  if (bars.length){ renderCustom(); legend(-1); }
+  $('cdlg').close();
+};
+$('c_del').onclick = () => {
+  const c=S.cu.find(x=>x.id===cSel); if(!c) return;
+  if ($('c_del').dataset.armed!=='1'){ $('c_del').dataset.armed='1'; $('c_del').textContent='Delete for sure?'; setTimeout(()=>{ $('c_del').dataset.armed=''; $('c_del').textContent='Delete'; }, 3000); return; }
+  $('c_del').dataset.armed=''; $('c_del').textContent='Delete';
+  S.cu=S.cu.filter(x=>x!==c); save(); syncUI(); if(bars.length){ renderCustom(); legend(-1); } cEdit(S.cu[0]?S.cu[0].id:null);
+};
+
+if (!LW){ msg('The chart library did not load. This page needs an internet connection.'); }
+else { renderWL(); load(); quotesCrypto(); quotesStocks(); setInterval(quotesCrypto, 30000); }
+}
+</script>
+</body>
+</html>
