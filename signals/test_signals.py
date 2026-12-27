@@ -1,11 +1,13 @@
 """python3 -m unittest discover signals"""
 import datetime as dt
+import json
 import unittest
 from unittest import mock
 
 import bot
 import cross
 import figures
+import report
 import strategy
 
 
@@ -191,6 +193,73 @@ class Figures(unittest.TestCase):
         self.assertIn("ОТКРЫТЬ ЛОНГ", text)
         self.assertIn("треугольник", text)
         self.assertEqual(bot.advance(state, c, bars, after(c[-1]))[1], [])
+
+
+class Monthly(unittest.TestCase):
+    """Long, then short, then long again, so that accounts 1 to 3 trade within the reported months."""
+    CLOSES = DOWN + [175 + 4 * i for i in range(40)] + [335 - 5 * i for i in range(45)] + [115 + 4 * i for i in range(40)]
+
+    def live(self, stop_at=None, change=None):
+        """Run the bot once a day from day 450 and return its state and all monthly reports."""
+        c, state, reports = series(self.CLOSES), None, []
+        bars = cross.bars_16h(split(c))
+        for i in range(449, stop_at or len(c)):
+            if change:
+                change(state, c[i])
+            state = json.loads(json.dumps(state))
+            state, texts = bot.advance(state, c[:i + 1], [b for b in bars if b["end"] <= c[i]["end"]], after(c[i]) + dt.timedelta(minutes=30))
+            reports += [t for t in texts if "Отчёт за месяц" in t or "не собрался" in t]
+        return state, reports
+
+    def test_report_comes_once_a_month_and_the_replay_agrees(self):
+        state, reports = self.live()
+        self.assertEqual([r.split("\n")[0] for r in reports], ["🗓 Отчёт за месяц: Март 2025 (с 25.03)"] + [f"🗓 Отчёт за месяц: {m} 2025" for m in ("Апрель", "Май", "Июнь", "Июль")][:len(reports) - 1])
+        self.assertGreaterEqual(len(reports), 4)
+        self.assertTrue(all("✅ Сверка" in r and len(r) < 4096 for r in reports))
+        self.assertTrue(all(report.accounts(state)[n]["trades"] for n in (1, 2, 3)))
+        self.assertIn("в среднем через 30 мин, самое позднее через 30 мин", "".join(reports))
+        total = sum(report.values(state, series(self.CLOSES)[-1]).values())
+        self.assertGreaterEqual(state["peak"], total)
+        self.assertLess(state["worst"], 0)
+
+    def test_a_changed_balance_is_reported(self):
+        def change(state, c):
+            if c["day"] == "2025-04-10":
+                state["account"]["cash"] += 50
+                if state["account"]["position"]:
+                    state["account"]["position"]["units"] *= 1.05
+        reports = self.live(change=change)[1]
+        self.assertIn("⚠️ Сверка: счета 1 расходятся", reports[1])
+        self.assertIn("✅ Сверка", reports[2])  # the next month starts from a new snapshot
+
+    def test_catching_up_gives_the_same_accounts_as_daily_runs(self):
+        c = series(self.CLOSES)
+        bars, now = cross.bars_16h(split(c)), after(c[-1])
+        first, _ = bot.advance(None, c[:450], [b for b in bars if b["end"] <= c[449]["end"]], now)
+        late, texts = bot.advance(first, c, bars, now)
+        daily, reports = self.live()
+        self.assertEqual(report.accounts(late), report.accounts(daily))
+        self.assertEqual((late["peak"], late["worst"]), (daily["peak"], daily["worst"]))
+        self.assertEqual(sum("✅ Сверка" in t for t in texts), len(reports))
+
+    def test_a_broken_report_does_not_stop_signals(self):
+        with mock.patch.object(report, "text", side_effect=KeyError("x")):
+            state, reports = self.live(stop_at=470)
+        self.assertEqual(len(reports), 1)
+        self.assertIn("сигналы работают", reports[0])
+        self.assertEqual(state["month"]["after"], "2025-03-31")
+
+    def test_drawdown_alarm_and_plan(self):
+        state, _ = self.live(stop_at=470)
+        c = series(self.CLOSES)[:470]
+        names = dict.fromkeys(range(1, 5), "x")
+        self.assertNotIn("Пора остановиться", report.text(state, c, [], names))
+        state["worst"] = -36.0
+        self.assertIn("Пора остановиться", report.text(state, c, [], names))
+        state["signals"] = [{}] * 7
+        self.assertIn("7 из 8", report.plan_line(state, "2027-03-31"))
+        state["signals"] = [{}] * 8
+        self.assertIn("Можно решать", report.plan_line(state, "2027-03-31"))
 
 
 class Run(unittest.TestCase):
