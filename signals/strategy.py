@@ -7,6 +7,7 @@ SMA_LEN, EMA_FAST, EMA_SLOW = 100, 20, 100
 BREAK_IN, BREAK_OUT = 50, 25
 STOP = 0.15
 FEE, SLIPPAGE = 0.0025, 0.0002  # per side: Bybit EU spot market order, plus an assumed slippage
+START_CASH = 2700.0  # paper account, USDC
 MIN_CANDLES = 400  # enough for the averages to forget how they were seeded
 
 
@@ -38,7 +39,7 @@ def wants_long(r):
     return r["above_sma"] + r["ema_cross"] + r["breakout"] >= 2
 
 
-def new_account(cash=1000.0):
+def new_account(cash=START_CASH):
     return {"cash": cash, "position": None, "wait": False, "trades": []}
 
 

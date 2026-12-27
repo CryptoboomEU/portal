@@ -101,7 +101,7 @@ def describe(candle, r):
 
 
 def account_line(account, price):
-    return f"Учебный счёт: {usd(strategy.equity(account, price))} USDC (старт 1 000)"
+    return f"Учебный счёт: {usd(strategy.equity(account, price))} USDC (старт {usd(strategy.START_CASH)})"
 
 
 def message(event, account, c, r, today):

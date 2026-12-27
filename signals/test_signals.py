@@ -42,7 +42,7 @@ class Account(unittest.TestCase):
         a = strategy.new_account()
         self.assertEqual(strategy.step(a, self.day(100), True), ["buy"])
         self.assertEqual(strategy.step(a, self.day(110), False), ["sell"])
-        self.assertAlmostEqual(a["cash"], 1100 * (1 - 0.0027) ** 2)
+        self.assertAlmostEqual(a["cash"], strategy.START_CASH * 1.1 * (1 - 0.0027) ** 2)
 
     def test_stop_fills_at_the_stop_then_waits_for_a_new_signal(self):
         a = strategy.new_account()
