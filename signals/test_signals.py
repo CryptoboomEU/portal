@@ -121,8 +121,9 @@ class Cross(unittest.TestCase):
         state, texts = bot.advance(old, c, bars, after(c[-1], 9))
         self.assertEqual(state["account"]["cash"], 3000.0)
         self.assertEqual([state["cross"][f]["cash"] for f in cross.FRAMES], [cross.START_CASH] * 2)
-        self.assertEqual(len(texts), 1)
-        self.assertIn("Добавлены два", texts[0])
+        self.assertEqual(texts[0], bot.LEGEND)
+        self.assertEqual(len(texts), 2)
+        self.assertIn("Добавлены счета 2 и 3", texts[1])
         self.assertEqual(bot.advance(state, c, bars, after(c[-1], 9))[1], [])
 
 
@@ -132,13 +133,13 @@ class Run(unittest.TestCase):
         bars = cross.bars_16h(split(c))
         known = [b for b in bars if b["end"] <= c[449]["end"]]
         state, texts = bot.advance(None, c[:450], known, after(c[449]))
-        self.assertEqual(len(texts), 1)
+        self.assertEqual(len(texts), 2)
         state, texts = bot.advance(state, c, bars, after(c[-1]))
         buys = [t for t in texts if "КУПИТЬ" in t]
         self.assertEqual(len(buys), 1)
         self.assertIn("опоздал", buys[0])
         longs = [t for t in texts if "ОТКРЫТЬ ЛОНГ" in t]
-        self.assertEqual(sorted(t.split(":")[0] for t in longs), ["🟢 EMA15×50 на 16 ч", "🟢 EMA15×50 на 24 ч"])
+        self.assertEqual(sorted(t.split(":")[0] for t in longs), ["🟢 Счёт 2 (EMA15×50, 24 ч)", "🟢 Счёт 3 (EMA15×50, 16 ч)"])
         self.assertTrue(all("опоздал" in t for t in longs))
         self.assertEqual(bot.advance(state, c, bars, after(c[-1]))[1], [])
 
@@ -152,7 +153,7 @@ class Run(unittest.TestCase):
         bars = [b for b in cross.bars_16h(eights + more[:2]) if b["end"] <= more[1]["end"]]
         state, texts = bot.advance(state, c, bars, after(bars[-1]))
         self.assertEqual(len(texts), 1)
-        self.assertIn("EMA15×50 на 16 ч: ОТКРЫТЬ ЛОНГ", texts[0])
+        self.assertIn("Счёт 3 (EMA15×50, 16 ч): ОТКРЫТЬ ЛОНГ", texts[0])
         self.assertNotIn("опоздал", texts[0])
         self.assertIsNone(state["cross"]["24h"]["position"])
 
@@ -163,6 +164,27 @@ class Run(unittest.TestCase):
             self.assertEqual(bot.finished_candles(dt.datetime(2026, 1, 5, 23, tzinfo=UTC))[-1]["day"], "2026-01-04")
         with mock.patch.object(bot, "get", return_value=rows(3)), self.assertRaises(ValueError):
             bot.finished_candles(dt.datetime(2026, 1, 6, tzinfo=UTC))
+
+    def test_legend_is_pinned_and_a_refused_pin_does_not_stop_the_run(self):
+        import tempfile
+        from pathlib import Path
+        calls = []
+
+        def telegram(method, **params):
+            calls.append((method, params.get("message_id")))
+            if method == "pinChatMessage":
+                raise SystemExit("refused")
+            return {"message_id": len(calls)}
+
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "state.json"
+            env = {"TELEGRAM_BOT_TOKEN": "x", "TELEGRAM_CHAT_ID": "1"}
+            with mock.patch.dict("os.environ", env), mock.patch.object(bot, "telegram", telegram), mock.patch.object(bot.time, "sleep"), \
+                    mock.patch.object(bot, "finished_candles", side_effect=lambda now, i="1d", h=24: series(UP) if h == 24 else split(series(UP))):
+                bot.main([str(p)])
+            self.assertTrue(p.exists())
+        # buy signal, legend, its pin, status
+        self.assertEqual(calls, [("sendMessage", None), ("sendMessage", None), ("pinChatMessage", 2), ("sendMessage", None)])
 
     def test_failed_delivery_keeps_the_old_state(self):
         import tempfile

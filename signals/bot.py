@@ -78,6 +78,14 @@ def finished_candles(now, interval="1d", hours=24):
     return out
 
 
+def pin(message_id):
+    """Keep the legend at the top of the chat. Not worth losing signals over, so a refusal is only printed."""
+    try:
+        telegram("pinChatMessage", chat_id=os.environ["TELEGRAM_CHAT_ID"].strip(), message_id=message_id, disable_notification=True)
+    except (SystemExit, OSError) as e:
+        print("legend not pinned:", e)
+
+
 def telegram(method, **params):
     url = f"https://api.telegram.org/bot{os.environ['TELEGRAM_BOT_TOKEN'].strip()}/{method}"
     req = urllib.request.Request(url, json.dumps(params).encode(), {"Content-Type": "application/json"})
@@ -85,10 +93,6 @@ def telegram(method, **params):
         return json.loads(get(req))["result"]
     except urllib.error.HTTPError as e:  # the URL holds the token, so report only Telegram's own words
         raise SystemExit(f"Telegram refused {method}: {json.loads(e.read()).get('description')}") from None
-
-
-def usd(x):
-    return f"{x:,.0f}".replace(",", " ")
 
 
 def pct(x):
@@ -102,8 +106,30 @@ def describe(candle, r):
             f"{mark(r['breakout'])} Пробой максимума 50 дней в силе")
 
 
-TREND, CROSS = "Тренд 2 из 3", {f: f"EMA{cross.FAST}×{cross.SLOW} на {f[:2]} ч" for f in cross.FRAMES}
+TREND = "Счёт 1 (тренд 2 из 3)"
+CROSS = {f: f"Счёт {n} (EMA{cross.FAST}×{cross.SLOW}, {f[:2]} ч)" for n, f in enumerate(cross.FRAMES, 2)}
 SIDE = {1: "лонг", -1: "шорт"}
+
+
+def usd(x):
+    return f"{x:,.0f}".replace(",", " ")
+
+
+LEGEND = f"""📋 Легенда: какой счёт на каких настройках
+
+Счёт 1: тренд 2 из 3
+• График: 1 день, только лонг
+• В BTC, когда верны хотя бы 2 условия: цена выше SMA{strategy.SMA_LEN}; EMA{strategy.EMA_FAST} выше EMA{strategy.EMA_SLOW}; пробой максимума {strategy.BREAK_IN} дней (действует до закрытия ниже минимума {strategy.BREAK_OUT} дней)
+• Иначе в USDC. Аварийный стоп −{strategy.STOP:.0%}
+• Старт: {usd(strategy.START_CASH)} USDC
+
+""" + "\n\n".join(f"""Счёт {n}: EMA{cross.FAST}×{cross.SLOW} на {f[:2]} часах
+• Свеча: {f[:2]} ч, лонг и шорт
+• EMA{cross.FAST} пересекла EMA{cross.SLOW} вверх: лонг на весь счёт. Вниз: шорт на половину счёта
+• Стопа нет, выход по обратному пересечению
+• Старт: {usd(cross.START_CASH)} USDC""" for n, f in enumerate(cross.FRAMES, 2)) + """
+
+Недельный тренд EMA20×50 показан для справки и на сделки не влияет. Все счета учебные, без денег."""
 
 
 def balance(value, start=strategy.START_CASH):
@@ -161,14 +187,14 @@ def trend_status(account, c, r):
     p = account["position"]
     where = (f"в BTC с {p['day']} по {usd(p['price'])}, стоп {usd(p['stop'])}, сейчас {pct((c['close'] / p['price'] - 1) * 100)}"
              if p else "в USDC, ждём сигнала")
-    return f"1️⃣ {TREND}\nПозиция: {where}\n{describe(c, r)}\n{balance(strategy.equity(account, c['close']))}"
+    return f"{TREND}\nПозиция: {where}\n{describe(c, r)}\n{balance(strategy.equity(account, c['close']))}"
 
 
 def cross_status(frame, account, c, x):
     p = account["position"]
     where = (f"{SIDE[p['side']]} с {p['end'][:10]} по {usd(p['price'])}, цена с тех пор {pct((c['close'] / p['price'] - 1) * 100)}"
              if p else f"нет, ждём пересечения (на графике сейчас {SIDE[x['side']]})")
-    return f"{CROSS[frame]}: {where}\n{averages(x)}\n{balance(cross.equity(account, c['close'], c['end']), cross.START_CASH)}"
+    return f"{CROSS[frame]}\nПозиция: {where}\n{averages(x)}\n{balance(cross.equity(account, c['close'], c['end']), cross.START_CASH)}"
 
 
 def status(title, state, days, bars, week):
@@ -176,7 +202,7 @@ def status(title, state, days, bars, week):
     parts = [cross_status(f, state["cross"][f], last[f][-1], cross.signal(last[f])) for f in cross.FRAMES]
     trend = "вверх" if week > 0 else "вниз"
     return (f"{title}\nBTC: {usd(c['close'])}\n\n{trend_status(state['account'], c, strategy.rules(days))}\n\n"
-            f"2️⃣ Лонг и шорт на двух графиках\n" + "\n\n".join(parts) + f"\n\nНедельный тренд EMA20×50: {trend}\n{footer(c)}")
+            + "\n\n".join(parts) + f"\n\nНедельный тренд EMA20×50: {trend}\n{footer(c)}")
 
 
 def new_cross():
@@ -195,7 +221,7 @@ def advance(state, days, bars, now):
         state, hello = new_state(days, bars), "👋 Бот запущен. Напишу при смене позиции и по понедельникам."
     if "cross" not in state:  # an account that started before the second system existed
         state.update(cross=new_cross(), last_16h=bars[-1]["end"])
-        hello = "➕ Добавлены два учебных счёта: EMA15×50 на 24 и 16 часах, шорт на половину счёта"
+        hello = "➕ Добавлены счета 2 и 3"
     if days[0]["day"] > state["last_day"] or bars[0]["end"] > state["last_16h"]:
         raise ValueError("the bot was off for longer than the candle history")
 
@@ -221,6 +247,7 @@ def advance(state, days, bars, now):
         if dt.date.fromisoformat(c["day"]).weekday() == 6 and not hello:
             out.append(status("📅 Итоги недели", state, seen, bars, week))
     if hello:
+        out.append(LEGEND)
         out.append(status(hello, state, days, bars, cross.weekly_side(days)))
     return state, out
 
@@ -239,6 +266,7 @@ def main(args):
     load = lambda: (finished_candles(now), cross.bars_16h(finished_candles(now, "8h", 8)))
     if args == ["--dry-run"]:
         days, bars = load()
+        print(LEGEND, end="\n\n")
         return print(status("Пробный запуск", new_state(days, bars), days, bars, cross.weekly_side(days)))
     if not (os.environ.get("TELEGRAM_BOT_TOKEN") and os.environ.get("TELEGRAM_CHAT_ID")):
         return print("Telegram is not set up yet, nothing to do")
@@ -250,7 +278,9 @@ def main(args):
         return print("already done")
     state, texts = advance(state, *load(), now)
     for t in texts:  # sent before saving: a failure means a repeat, never a lost signal
-        telegram("sendMessage", chat_id=os.environ["TELEGRAM_CHAT_ID"].strip(), text=t)
+        sent = telegram("sendMessage", chat_id=os.environ["TELEGRAM_CHAT_ID"].strip(), text=t)
+        if t == LEGEND:
+            pin(sent["message_id"])
         time.sleep(1)
     path.write_text(json.dumps(state, indent=1))
     print("processed up to", state["last_day"], "and", state["last_16h"], "messages:", len(texts))
