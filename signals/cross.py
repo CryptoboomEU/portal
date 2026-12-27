@@ -17,7 +17,14 @@ def signal(candles):
     close = [c["close"] for c in candles]
     fast, slow = ema(close, FAST), ema(close, SLOW)
     side = lambda i: 1 if fast[i] > slow[i] else -1
-    return {"side": side(-1), "crossed": side(-1) != side(-2), "fast": fast[-1], "slow": slow[-1]}
+    return {"side": side(-1), "crossed": side(-1) != side(-2), "fast": fast[-1], "slow": slow[-1],
+            "week": weekly_side(candles)}
+
+
+def weekly_side(candles):
+    """Side of EMA20 x EMA50 on finished weeks (Monday to Sunday, UTC). Information only, it does not change signals."""
+    close = [c["close"] for c in candles if dt.date.fromisoformat(c["day"]).weekday() == 6]
+    return 1 if ema(close, 20)[-1] > ema(close, 50)[-1] else -1
 
 
 def new_account(cash=START_CASH):

@@ -23,7 +23,7 @@ A personal, noise-free charting page: candles, chosen indicators, a local watchl
 `signals/` is a separate indicator for BTC/USDC on the daily chart. GitHub Actions runs it after each daily close (00:00 UTC); it messages only on a change of position, plus a Monday summary. It keeps two paper accounts of 2700 USDC on the `bot-state` branch, one for each system, and has no exchange keys. Statistics on history, not trading advice.
 
 - System 1, long only. Long when at least two hold: close above SMA100; EMA20 above EMA100; a close above the 50-day high, until a close below the 25-day low. Otherwise in USDC. Emergency stop 15% below entry.
-- System 2, long and short: EMA15 crosses EMA50 up, go long; down, go short. No stop.
+- System 2, long and short: EMA15 crosses EMA50 up, go long; down, go short. No stop. Messages also say whether the weekly EMA20 x EMA50 agrees; this does not change the signals.
 - Setup: create a bot with [@BotFather](https://t.me/BotFather) and save its token as the repository secret `TELEGRAM_BOT_TOKEN`. Send the bot any message, run the "BTC signals" workflow in `chat-id` mode, and save the number it replies with as `TELEGRAM_CHAT_ID`. Run the workflow once in `run` mode.
 - Try it: `python3 signals/bot.py --dry-run`. Tests: `python3 -m unittest discover signals`.
 

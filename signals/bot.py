@@ -129,12 +129,17 @@ def trend_message(event, account, c, r, today):
     return f"{text}{late_note(c, today)}\n\n{describe(c, r)}\n\n{balance(strategy.equity(account, c['close']))}\n{footer(c)}"
 
 
+def week_line(x, side):
+    trend = "вверх" if x["week"] > 0 else "вниз"
+    return f"Недельный тренд EMA20×50: {trend}, {f'за {SIDE[side]}' if x['week'] == side else f'против {SIDE[side]}а'}"
+
+
 def cross_message(account, closed, c, x, today):
     p = account["position"]
     text = f"{'🟢' if p['side'] > 0 else '🔴'} {CROSS}: ОТКРЫТЬ {SIDE[p['side']].upper()} BTC/USDC\nЦена закрытия: {usd(p['price'])}"
     if closed:
         text += f"\nСначала закрыть {SIDE[closed['side']]} с {closed['entry_day']}: {pct(closed['net_pct'])} после комиссий"
-    return (f"{text}{late_note(c, today)}\n\nEMA{cross.FAST} {usd(x['fast'])}, EMA{cross.SLOW} {usd(x['slow'])}\n"
+    return (f"{text}{late_note(c, today)}\n\nEMA{cross.FAST} {usd(x['fast'])}, EMA{cross.SLOW} {usd(x['slow'])}\n{week_line(x, x['side'])}\n"
             f"{balance(cross.equity(account, c['close'], c['day']))}\n{footer(c)}")
 
 
@@ -149,7 +154,7 @@ def cross_status(account, c, x):
     p = account["position"]
     where = (f"{SIDE[p['side']]} с {p['day']} по {usd(p['price'])}, сейчас {pct(p['side'] * (c['close'] / p['price'] - 1) * 100)}"
              if p else f"нет, ждём пересечения (на графике сейчас {SIDE[x['side']]})")
-    return (f"2️⃣ {CROSS}, лонг и шорт\nПозиция: {where}\nEMA{cross.FAST} {usd(x['fast'])}, EMA{cross.SLOW} {usd(x['slow'])}\n"
+    return (f"2️⃣ {CROSS}, лонг и шорт\nПозиция: {where}\nEMA{cross.FAST} {usd(x['fast'])}, EMA{cross.SLOW} {usd(x['slow'])}\n{week_line(x, x['side'])}\n"
             f"{balance(cross.equity(account, c['close'], c['day']))}")
 
 

@@ -82,6 +82,15 @@ class Cross(unittest.TestCase):
         self.assertEqual(a["position"]["side"], 1)
         self.assertAlmostEqual(a["position"]["paid"], value)
 
+    def test_weekly_side_uses_finished_weeks_only(self):
+        c = series(UP)
+        self.assertEqual(cross.weekly_side(c), 1)
+        while dt.date.fromisoformat(c[-1]["day"]).weekday() != 5:  # end on a Saturday
+            c.pop()
+        crash = c[:-5] + [{**x, "close": 1.0} for x in c[-5:]]  # Monday to Saturday stay out until Sunday
+        self.assertEqual(cross.weekly_side(crash), 1)
+        self.assertEqual(cross.weekly_side(series(DOWN)), -1)
+
     def test_running_account_gets_the_second_one_and_keeps_its_own(self):
         c = series(DOWN)
         old = {"started": c[-2]["day"], "last_day": c[-2]["day"], "account": {**strategy.new_account(), "cash": 3000.0}}
