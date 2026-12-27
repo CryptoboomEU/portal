@@ -1,14 +1,16 @@
-"""Breakouts of channels and triangles on the daily BTC chart, long or in USDC. Pure functions.
+"""Breakouts of channels and triangles on the daily BTC chart, long and short. Pure functions.
 
 A swing high (low) is a candle whose high (low) is not beaten by SWING candles on each side, so it is known SWING days
 later. The last two highs and two lows give two lines, straight on a log scale:
     rising channel: both go up; falling channel: both go down; triangle: highs fall, lows rise.
 Highs rising with lows falling (a widening figure) is not traded. A figure is dropped once the lines meet, or when it is
-extended further than its own length. A close above the upper line opens a long, a close below the lower line of any
-figure closes it. The stop stands at the last swing low, at least MIN_STOP ATR below the entry.
+extended further than its own length. A close above the upper line closes a short and opens a long with the whole account;
+a close below the lower line closes a long and opens a short with half of it. The stop stands at the last swing on the
+other side (the low for a long, the high for a short), at least MIN_STOP ATR from the entry.
 """
 from math import exp, log
 
+from cross import SIZE, equity
 from strategy import FEE, MIN_CANDLES, SLIPPAGE
 
 SWING = 8
@@ -75,9 +77,9 @@ def signal(candles):
     out = {"side": side, "kind": kind if side else None, "level": level if side else None, "stop": None, "figure": None}
     if f:
         out["figure"] = {"kind": f["kind"], "upper": exp(f["upper"]), "lower": exp(f["lower"])}
-    if side > 0:
-        swing_low = next(s[1] for s in reversed(known) if s[2] < 0)
-        out["stop"] = exp(close - max(close - swing_low, MIN_STOP * atr(candles) / c["close"]))
+    if side:
+        swing = next(s[1] for s in reversed(known) if s[2] == -side)
+        out["stop"] = exp(close - side * max((close - swing) * side, MIN_STOP * atr(candles) / c["close"]))
     return out
 
 
@@ -88,28 +90,27 @@ def atr(candles, n=ATR_LEN):
     return out
 
 
-def new_account(cash=START_CASH):
-    return {"cash": cash, "position": None, "trades": []}
-
-
 def step(account, candle, s):
-    """Apply one finished day and return its events: "stop", "sell" or "buy". A new account waits for its first breakout."""
-    events, cost, p = [], FEE + SLIPPAGE, account["position"]
-    leave = None
-    if p and candle["low"] <= p["stop"]:
-        leave = min(candle["open"], p["stop"]), "stop"
-    elif p and s["side"] < 0:
-        leave = candle["close"], "sell"
+    """Apply one finished day. Returns the trade it closed (or None) and whether a position was opened.
+
+    The stop fills inside the day, signals at the close. A new account waits for its first breakout.
+    """
+    p, cost, closed, leave = account["position"], FEE + SLIPPAGE, None, None
+    if p and (candle["low"] <= p["stop"] if p["side"] > 0 else candle["high"] >= p["stop"]):
+        leave = (min if p["side"] > 0 else max)(candle["open"], p["stop"]), "stop"
+    elif p and s["side"] == -p["side"]:
+        leave = candle["close"], "signal"
     if leave:
         price, reason = leave
-        account["cash"] += p["units"] * price * (1 - cost)
-        account["trades"].append({"entry_day": p["day"], "entry": p["price"], "exit_day": candle["day"], "exit": price,
-                                  "net_pct": round((price / p["price"] * (1 - cost) ** 2 - 1) * 100, 2), "reason": reason})
-        account["position"] = None
-        events.append(reason)
-    if s["side"] > 0 and not account["position"]:
-        price = candle["close"]
-        account["position"] = {"day": candle["day"], "price": price, "stop": s["stop"], "units": account["cash"] * (1 - cost) / price}
-        account["cash"] = 0.0
-        events.append("buy")
-    return events
+        value = equity(account, price, candle["end"]) - p["stake"] * price / p["price"] * cost
+        closed = {"side": p["side"], "entry_day": p["day"], "entry": p["price"], "exit_day": candle["day"], "exit": price,
+                  "net_pct": round((value / p["paid"] - 1) * 100, 2), "reason": reason}
+        account["trades"].append(closed)
+        account.update(cash=value, position=None)
+    if not s["side"] or account["position"]:
+        return closed, False
+    paid, size = account["cash"], SIZE[s["side"]]
+    account["position"] = {"side": s["side"], "day": candle["day"], "end": candle["end"], "price": candle["close"], "stop": s["stop"],
+                           "paid": paid, "base": paid * (1 - size * cost), "stake": paid * size * (1 - cost)}
+    account["cash"] = 0.0
+    return closed, True

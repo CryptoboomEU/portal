@@ -552,7 +552,7 @@ const STRATS={
       ['Figures',[['fR','Rising channel',true],['fF','Falling channel',true],['fT','Triangle',true],['fW','Widening figure',false],['age','Lines live for, × figure length',1,0.1,10,0.1],['late','Count a line already broken when the figure appears',true]]],
       ['Breakout',[['buf','Close beyond the line by at least, ATR',0,0,10,0.05],['conf','Enter on the breakout','now',[['now','At once'],['two','2nd close'],['ret','After return']]],['rtN','Return to the line within, candles',10,1,200,1],['rtK','Return counts within, ATR',0.25,0,10,0.05]]],
       ['Volume and trend filters',[['vol','Enter only on higher volume',false],['volK','Volume, × average',1.5,0.1,20,0.1],['volN','Average volume, candles',20,1,500,1],['tr','Long only above SMA, short below',false],['trN','SMA length',100,1,1000,1]]],
-      ['Position',[['kL','Long, % of the account',100,0,300,5],['kS','Short, % of the account',0,0,300,5]]],
+      ['Position',[['kL','Long, % of the account',100,0,300,5],['kS','Short, % of the account',50,0,300,5]]],
       ['Exit',[['xo','Exit on the opposite breakout',true],['stop','Stop type','swing',[['swing','Last swing'],['line','Broken line'],['atr','ATR'],['pct','Percent'],['none','No stop']]],['stM','Swing stop: at least, ATR',0.5,0,20,0.1],['stA','Line or ATR stop: distance, ATR',1,0.1,20,0.1],['stP','Percent stop, %',15,0.1,90,0.5],
         ['trail','Trailing stop','none',[['none','None'],['atr','ATR'],['swing','New swings']]],['trK','Trailing distance, ATR',3,0.1,20,0.1],['tgt','Target, × figure height (0 = none)',0,0,20,0.1],['maxN','Exit after N candles (0 = never)',0,0,1000,1]]],
       ['Costs',MONEY.concat([['bS','Borrowing BTC, % a year',1.56,0,100,0.01]])],
