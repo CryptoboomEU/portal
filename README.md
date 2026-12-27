@@ -26,12 +26,15 @@ A personal, noise-free charting page: candles, chosen indicators, a local watchl
 
 - System 1, daily, long only, 2700 USDC. Long when at least two hold: close above SMA100; EMA20 above EMA100; a close above the 50-day high, until a close below the 25-day low. Otherwise in USDC. Emergency stop 15% below entry.
 - System 2, long and short: EMA15 crosses EMA50 up, go long with the whole account; down, go short with half of it. No stop. It runs on 24-hour and 16-hour bars with 1350 USDC each. The 16-hour bars are counted from 1970 without a daily restart, so a chart that restarts bars at midnight can differ. Messages also say whether the weekly EMA20 x EMA50 agrees; this does not change the signals.
+- System 3, daily, long only, 2700 USDC (paper account 4). The last two swing highs and two swing lows (8 candles on each side) give a channel or a triangle, with lines straight on a log scale. A close above the upper line opens a long, a close below the lower line goes back to USDC. The stop stands at the last swing low, at least 0.5 ATR below entry. A figure is dropped when its lines meet or when it is extended further than its own length.
 - Setup: create a bot with [@BotFather](https://t.me/BotFather) and save its token as the repository secret `TELEGRAM_BOT_TOKEN`. Send the bot any message, run the "BTC signals" workflow in `chat-id` mode, and save the number it replies with as `TELEGRAM_CHAT_ID`. Run the workflow once in `run` mode.
 - Try it: `python3 signals/bot.py --dry-run`. Tests: `python3 -m unittest discover signals`.
 
 Single static file (`index.html`) using [Lightweight Charts](https://github.com/tradingview/lightweight-charts) 5.0.9.
 
 ![strategy](docs/strategy-1d.png)
+
+![channel and triangle breakout](docs/strategy-figures.png)
 
 ![desktop](docs/screenshot-desktop.png)
 

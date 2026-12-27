@@ -523,7 +523,7 @@ function sigStats(B, sig, hold, dir){
   return {total, n:rs.length, avg:rs.reduce((a,b)=>a+b,0)/rs.length, med, win:rs.filter(x=>x*dir>0).length/rs.length*100,
     base:base.reduce((a,b)=>a+b,0)/base.length, bwin:base.filter(x=>x*dir>0).length/base.length*100};
 }
-/* ---------- strategies: with default settings the same rules as the Telegram bot in signals/ (strategy.py and cross.py) ---------- */
+/* ---------- strategies: with default settings the same rules as the Telegram bot in signals/ (strategy.py, cross.py and figures.py) ---------- */
 const PAIRS=['1x2','1x3','1x4','2x3','2x4','3x4'].map(p=>[p,'EMA'+p[0]+' × EMA'+p[2]]);
 /* field: [key, label, default, min, max, step] | [key, label, true/false] | [key, label, default, [[value, text]…]] | [key, label, '#color'] */
 const MONEY=[['fee','Fee per side, %',0.25,0,5,0.01],['slip','Slippage per side, %',0.02,0,5,0.01],['bL','Borrowing USDC, % a year',5.51,0,100,0.01]];
@@ -545,7 +545,18 @@ const STRATS={
       ['Rules',[['n1','Close above SMA',100,1,1000,1],['n2','Fast EMA',20,1,1000,1],['n3','Slow EMA',100,1,1000,1],['bi','Breakout: high of N candles',50,1,500,1],['bo','Breakout ends: low of N candles',25,1,500,1],['need','Rules needed for a long',2,1,3,1]]],
       ['Position',[['kL','Long, % of the account',100,0,300,5],['stP','Stop, % below entry (0 = none)',15,0,90,0.5]]],
       ['Costs',MONEY],
-      ['Look',LOOK.filter(f=>f[0]!=='cS').concat([['stL','Stop line',true],['l1','SMA line',true],['c1','SMA color','#c77dff'],['l2','Fast EMA line',true],['c2','Fast EMA color','#f5c542'],['l3','Slow EMA line',true],['c3','Slow EMA color','#4c8dff']])]]}
+      ['Look',LOOK.filter(f=>f[0]!=='cS').concat([['stL','Stop line',true],['l1','SMA line',true],['c1','SMA color','#c77dff'],['l2','Fast EMA line',true],['c2','Fast EMA color','#f5c542'],['l3','Slow EMA line',true],['c3','Slow EMA color','#4c8dff']])]]},
+  'st:figs':{menu:'Channel and triangle breakout', accounts:{'1D':4}, run:runFigs, title:P=>'Figure breakout', warm:P=>Math.max(60, P.swT==='bars'?P.swN*12:0, P.tr?P.trN:0),
+    groups:[
+      ['Swing highs and lows',[['swT','Swing is found by','bars',[['bars','Candles'],['atr','ATR reversal']]],['swN','Candles on each side',8,1,100,1],['swK','Reversal, ATR',3,0.5,20,0.1],['atrN','ATR length (used in all ATR settings)',14,1,200,1]]],
+      ['Figures',[['fR','Rising channel',true],['fF','Falling channel',true],['fT','Triangle',true],['fW','Widening figure',false],['age','Lines live for, × figure length',1,0.1,10,0.1],['late','Count a line already broken when the figure appears',true]]],
+      ['Breakout',[['buf','Close beyond the line by at least, ATR',0,0,10,0.05],['conf','Enter on the breakout','now',[['now','At once'],['two','2nd close'],['ret','After return']]],['rtN','Return to the line within, candles',10,1,200,1],['rtK','Return counts within, ATR',0.25,0,10,0.05]]],
+      ['Volume and trend filters',[['vol','Enter only on higher volume',false],['volK','Volume, × average',1.5,0.1,20,0.1],['volN','Average volume, candles',20,1,500,1],['tr','Long only above SMA, short below',false],['trN','SMA length',100,1,1000,1]]],
+      ['Position',[['kL','Long, % of the account',100,0,300,5],['kS','Short, % of the account',0,0,300,5]]],
+      ['Exit',[['xo','Exit on the opposite breakout',true],['stop','Stop type','swing',[['swing','Last swing'],['line','Broken line'],['atr','ATR'],['pct','Percent'],['none','No stop']]],['stM','Swing stop: at least, ATR',0.5,0,20,0.1],['stA','Line or ATR stop: distance, ATR',1,0.1,20,0.1],['stP','Percent stop, %',15,0.1,90,0.5],
+        ['trail','Trailing stop','none',[['none','None'],['atr','ATR'],['swing','New swings']]],['trK','Trailing distance, ATR',3,0.1,20,0.1],['tgt','Target, × figure height (0 = none)',0,0,20,0.1],['maxN','Exit after N candles (0 = never)',0,0,1000,1]]],
+      ['Costs',MONEY.concat([['bS','Borrowing BTC, % a year',1.56,0,100,0.01]])],
+      ['Look',LOOK.concat([['blk','Breakouts blocked by a filter',true],['stL','Stop line',true],['fig','Figures shown for','traded',[['traded','Trades'],['all','All breakouts'],['none','Nothing']]],['cur','Current figure',true],['cU','Up breakout color','#4c8dff'],['cD','Down breakout color','#ff9f43'],['cC','Current figure color','#c9d1d9'],['l1','SMA line, when the trend filter is on',true],['c1','SMA color','#c77dff']])]]}
 };
 const stratKey = ind => Object.keys(STRATS).find(k=>ind[k]);
 const stFields = key => STRATS[key].groups.flatMap(g=>g[1].map(f=>[g[0],...f]));
@@ -623,9 +634,86 @@ function runTrend(B, P, warm){
   }
   return {state, marks, A, stops, rows:[], ok, okN:['Close above SMA'+P.n1,'EMA'+P.n2+' above EMA'+P.n3,P.bi+'-bar breakout'], lines:[[m,'SMA'+P.n1,P.l1,P.c1],[f,'EMA'+P.n2,P.l2,P.c2],[s,'EMA'+P.n3,P.l3,P.c3]]};
 }
+/* Figures from the last two swing highs and two swing lows; prices in logs, so lines are straight on a log chart */
+function runFigs(B, P, warm){
+  const L=k=>B.map(b=>Math.log(b[k])), H=L('high'), W=L('low'), C=L('close'), n=B.length, A=new Paper(P), state=[], marks=[], stops=[], figs=[];
+  const atr=wilder(trueRange(B),P.atrN).map((x,i)=>x/B[i].close), sm=sma(B.map(b=>b.close),P.trN), use={rising:P.fR, falling:P.fF, triangle:P.fT, widening:P.fW};
+  const av=sma(B.map(b=>b.volume||0),P.volN), vol=i=>i&&av[i-1]?(B[i].volume||0)/av[i-1]:0;
+  let pts=[], known=null, broke={}, inside=false, wait=null, cur=null;
+  let dir=0, hi=H[0], lo=W[0], hx=0, lx=0; /* ATR swings */
+  const found=i=>{
+    if (P.swT==='bars'){
+      const p=i-P.swN, o=[]; if (p<P.swN) return o;
+      let a=true, b=true; for (let j=p-P.swN;j<=i;j++){ if (H[j]>H[p]) a=false; if (W[j]<W[p]) b=false; }
+      if (a) o.push([p,H[p],1]); if (b) o.push([p,W[p],-1]); return o;
+    }
+    if (i<=14) return [];
+    const s=P.swK*atr[i];
+    if (dir>=0&&H[i]>hi){ hi=H[i]; hx=i; } if (dir<=0&&W[i]<lo){ lo=W[i]; lx=i; }
+    if (dir>=0&&hi-W[i]>=s&&hx<i){ dir=-1; lo=W[i]; lx=i; return [[hx,hi,1]]; }
+    if (dir<=0&&H[i]-lo>=s&&lx<i){ dir=1; hi=H[i]; hx=i; return [[lx,lo,-1]]; }
+    return [];
+  };
+  const swing=i=>{ for (const s of found(i)){ const l=pts[pts.length-1]; if (l&&l[2]===s[2]){ if ((s[1]-l[1])*s[2]>0) pts=pts.slice(0,-1).concat([s]); } else if (!l||s[0]>l[0]) pts=pts.slice(-3).concat([s]); } };
+  const lines=i=>{
+    if (pts.length<4||i-pts[3][0]>P.age*(pts[3][0]-pts[0][0])) return null;
+    const f={p:pts}; for (const [a,b] of [[pts[0],pts[2]],[pts[1],pts[3]]]){ const k=(b[1]-a[1])/(b[0]-a[0]); f[a[2]>0?'up':'dn']={x:a[0], y:b[1], x1:b[0], k, at:j=>b[1]+k*(j-b[0])}; }
+    f.u=f.up.at(i); f.d=f.dn.at(i); if (f.u<=f.d) return null;
+    f.kind=f.up.k>0?(f.dn.k>0?'rising':'widening'):(f.dn.k>0?'triangle':'falling'); return f;
+  };
+  let side=0, t=null; /* t: the open trade {i, best, target} */
+  for (let i=0;i<n;i++){
+    /* 1. the breakout of this candle: q = {side, line, height, fig} */
+    swing(i); if (pts!==known){ known=pts; broke={}; inside=false; }
+    const f=cur=lines(i); let q=null;
+    if (!f) inside=false;
+    else {
+      const m=P.buf*atr[i], d=C[i]>f.u+m?1:C[i]<f.d-m?-1:0;
+      if (d&&!broke[d]&&(P.late||inside)){ broke[d]=true; if (use[f.kind]) q={side:d, i, line:d>0?f.up:f.dn, h:f.u-f.d, opp:pts.filter(s=>s[2]===-d).pop()[1], f}; }
+      inside=(C[i]>=f.d&&C[i]<=f.u)||(inside&&!d);
+    }
+    /* 2. entry after the chosen confirmation and filters */
+    let go=null, blocked=0;
+    if (P.conf!=='now'){
+      if (wait){ const l=wait.line.at(i), s=wait.side, out=(C[i]-l)*s>0;
+        if (P.conf==='two'){ if (out) go=wait; wait=null; }
+        else if (i-wait.i>P.rtN||!out) wait=null;
+        else if ((s>0?W[i]-l:l-H[i])<=P.rtK*atr[i]){ go=wait; wait=null; } }
+      if (q) wait=q;
+    } else go=q;
+    if (go&&((P.vol&&vol(go.i)<P.volK)||(P.tr&&!(sm[i]!=null&&(B[i].close-sm[i])*go.side>0)))){ blocked=go.side; go=null; }
+    if (i<=warm){ state.push(null); stops.push(null); continue; }
+    /* 3. the open trade: stop, then target, then exits at the close */
+    const b=B[i], was=side, mark=(text,d)=>marks.push({i, text, dir:d}); let shown=false;
+    const leave=(x,text)=>{ A.close(b,x); mark(text,-was); side=0; };
+    if (side){
+      const x=A.hit(b), g=t.target;
+      if (x!=null) leave(x,'STOP');
+      else if (g!=null&&(side>0?b.high>=g:b.low<=g)) leave(side>0?Math.max(b.open,g):Math.min(b.open,g),'EXIT target');
+      else if (P.xo&&q&&q.side===-side){ const into=go&&go.side===-side&&A.size[go.side]; A.close(b,b.close); if (!into) mark('EXIT',-was); side=0; shown=true; }
+      else if (P.maxN&&i-t.i>=P.maxN) leave(b.close,'EXIT time');
+      else {
+        t.best=side>0?Math.max(t.best,C[i]):Math.min(t.best,C[i]);
+        const s=P.trail==='atr'?[t.best-side*P.trK*atr[i]]:P.trail==='swing'?pts.slice(-2).filter(p=>p[2]===-side).map(p=>p[1]):[];
+        for (const y of s) A.p.stop=A.p.stop==null?Math.exp(y):side>0?Math.max(A.p.stop,Math.exp(y)):Math.min(A.p.stop,Math.exp(y));
+      }
+    }
+    if (!side&&go&&A.size[go.side]){
+      const s=go.side, a=atr[i], dist={swing:Math.max((C[i]-go.opp)*s,P.stM*a), line:Math.max((C[i]-go.line.at(i))*s,0)+P.stA*a, atr:P.stA*a}[P.stop];
+      const y=P.stop==='pct'?b.close*(1-s*P.stP/100):dist!=null?Math.exp(C[i]-s*dist):null;
+      if (A.open(i,b,s,y)){ side=s; t={i, best:C[i], target:P.tgt?Math.exp(C[i]+s*Math.max(go.h*P.tgt,a)):null}; mark(s>0?'LONG':'SHORT',s); shown=true; if (go!==q&&P.fig==='traded') figs.push({f:go.f, to:i, dir:s}); }
+    } else if (blocked&&!side&&A.size[blocked]) marks.push({i, blocked:true, dir:blocked});
+    if (q&&(P.fig==='all'||(P.fig==='traded'&&shown&&(go===q||!go)))) figs.push({f:q.f, to:i, dir:q.side});
+    A.mark(b); state.push(side); stops.push(A.p?A.p.stop:null);
+  }
+  if (cur&&P.cur) figs.push({f:cur, to:n-1, dir:0});
+  const KIND={rising:'Rising channel', falling:'Falling channel', triangle:'Triangle', widening:'Widening'}, rows=cur?[['Figure now',KIND[cur.kind]+(use[cur.kind]?'':', not traded')],['Upper line',fmt(Math.exp(cur.u))],['Lower line',fmt(Math.exp(cur.d))]]:[['Figure now','none']];
+  if (t&&side&&t.target!=null) rows.push(['Target',fmt(t.target)]);
+  return {state, marks, A, stops, figs, info:rows, rows:[], lines:[[sm,'SMA'+P.trN,P.tr&&P.l1,P.c1,P.tr]]};
+}
 /* Trend background and LONG / SHORT labels, drawn inside the chart so that they follow zoom and scroll */
 class StratLayer {
-  constructor(){ this.d=null; const v=(z,f)=>({zOrder:()=>z, renderer:()=>({draw:t=>{ if(this.d) t.useMediaCoordinateSpace(o=>f.call(this,o.context,o.mediaSize)); }})}); this.v=[v('bottom',this.bands), v('top',this.stops), v('top',this.labels)]; }
+  constructor(){ this.d=null; const v=(z,f)=>({zOrder:()=>z, renderer:()=>({draw:t=>{ if(this.d) t.useMediaCoordinateSpace(o=>f.call(this,o.context,o.mediaSize)); }})}); this.v=[v('bottom',this.bands), v('top',this.figures), v('top',this.stops), v('top',this.labels)]; }
   attached(p){ this.p=p; }
   detached(){ this.p=null; }
   paneViews(){ return this.v; }
@@ -639,6 +727,20 @@ class StratLayer {
       if (st[i]){ const x=ts.logicalToCoordinate(i)-half; c.fillStyle=(st[i]>0?P.cL:P.cS)+Math.round(P.bgo*2.55).toString(16).padStart(2,'0'); c.fillRect(x,0,ts.logicalToCoordinate(j)+half-x,size.height); }
       i=j+1;
     }
+  }
+  figures(c){
+    const ts=this.p.chart.timeScale(), [a,b]=this.range(), P=this.d.P;
+    for (const g of this.d.figs||[]){
+      const from=Math.min(g.f.up.x,g.f.dn.x); if (from>b||g.to<a) continue;
+      c.strokeStyle=c.fillStyle=g.dir>0?P.cU:g.dir<0?P.cD:P.cC; c.lineWidth=1.5; c.setLineDash(g.dir?[]:[6,4]);
+      for (const l of [g.f.up,g.f.dn]){
+        c.beginPath(); const k=Math.max(1,Math.ceil((g.to-l.x)/40)); /* short pieces: a log line bends on an ordinary scale */
+        for (let i=l.x;;i=Math.min(g.to,i+k)){ const y=this.p.series.priceToCoordinate(Math.exp(l.at(i))); if (y!=null) c.lineTo(ts.logicalToCoordinate(i),y); if (i>=g.to) break; }
+        c.stroke();
+      }
+      for (const s of g.f.p){ const y=this.p.series.priceToCoordinate(Math.exp(s[1])); if (y==null) continue; c.beginPath(); c.arc(ts.logicalToCoordinate(s[0]),y,2.5,0,7); c.fill(); }
+    }
+    c.setLineDash([]);
   }
   stops(c){
     const ts=this.p.chart.timeScale(), half=ts.options().barSpacing/2, [a,b]=this.range(), st=this.d.stops; if (!this.d.P.stL) return;
@@ -718,7 +820,7 @@ class Screen {
     if (ind.sma2) ser.sma2 = chart.addSeries(LW.LineSeries, line(css('--sma2')));
     if (ind.ema) ser.ema = chart.addSeries(LW.LineSeries, line(css('--ema')));
     this.sl=null; this.sline=[];
-    if (st){ this.sl=new StratLayer(); ser.c.attachPrimitive(this.sl); this.sline=[0,1,2,3].slice(0,st==='st:cross'?4:3).map(()=>chart.addSeries(LW.LineSeries, line('#888'))); }
+    if (st){ this.sl=new StratLayer(); ser.c.attachPrimitive(this.sl); this.sline=[0,1,2,3].slice(0,{'st:cross':4,'st:figs':1}[st]||3).map(()=>chart.addSeries(LW.LineSeries, line('#888'))); }
     const lvl = (s,v)=>s.createPriceLine({price:v,color:'#4a5562',lineStyle:2,lineWidth:1,axisLabelVisible:false});
     const osc = {priceFormat:{type:'price',precision:1,minMove:0.1}};
     const mk = {
@@ -807,7 +909,7 @@ class Screen {
     if (off||n<=warm+1){ clear(); box.innerHTML=head('bn',off?'':'NOT ENOUGH HISTORY'); return; }
     const r=T.run(all.slice(0,n),P,warm), live=n<all.length?T.run(all,P,warm):null, state=r.state.slice(), marks=r.marks.slice(), A=r.A;
     if (live){ state.push(state[i]); live.marks.filter(m=>m.i===n).forEach(m=>marks.push(m.blocked?m:Object.assign({live:true},m,{text:m.text+'?'}))); }
-    this.sl.set({bars:all, state, marks, P, stops:r.stops});
+    this.sl.set({bars:all, state, marks, P, stops:r.stops, figs:r.figs});
     (live||r).lines.forEach((l,k)=>{ this.sline[k].applyOptions({color:l[3]}); this.sline[k].setData(l[2]?pts(all,l[0].map((x,j)=>j<warm?null:x)):[]); });
     const day=t=>new Date(secs(t)*1000).toISOString().slice(0,10), row=(a,b,c)=>`<tr><td>${a}</td><td class="${c||''}">${b}</td></tr>`, last=all[all.length-1].close, sg=x=>x>=0?'up':'dn';
     const s=state[i], word=s>0?'LONG':s<0?'SHORT':'IN USDC', acc=S.sym==='BTCUSDC'&&T.accounts[tf], real=r.marks.filter(m=>!m.blocked), mk=real[real.length-1], won=A.trades.filter(t=>t.net>0).length, p1=x=>(x>=0?'+':'−')+Math.abs(x*100).toFixed(1)+'%';
@@ -815,6 +917,7 @@ class Screen {
     if (mk) m+=row('Since', `${day(all[mk.i].time)} at ${fmt(all[mk.i].close)}`)+(s?row('Price since', p1(last/all[mk.i].close-1), sg(s*(last-all[mk.i].close))):'');
     if (r.ok) m+=r.okN.map((x,k)=>row(x, r.ok[i][k]?'yes':'no', r.ok[i][k]?'up':'dn')).join('');
     else m+=r.lines.filter(l=>l[2]||l[4]).map(l=>row(l[1], fmt(l[0][i]))).join('');
+    if (r.info) m+=r.info.map(x=>row(...x)).join('');
     m+=r.rows.map(x=>row(x[0], x[1][i].toFixed(1))).join('');
     if (A.p&&A.p.stop!=null) m+=row('Stop', fmt(A.p.stop));
     const f=marks.find(x=>x.live); if (f) m+=row('At this candle’s close', f.text, f.dir>0?'up':'dn');

@@ -19,6 +19,7 @@ import zipfile
 from pathlib import Path
 
 import cross
+import figures
 import strategy
 
 SYMBOL = "BTCUSDC"
@@ -108,6 +109,8 @@ def describe(candle, r):
 
 TREND = "Счёт 1 (тренд 2 из 3)"
 CROSS = {f: f"Счёт {n} (EMA{cross.FAST}×{cross.SLOW}, {f[:2]} ч)" for n, f in enumerate(cross.FRAMES, 2)}
+FIGURES = "Счёт 4 (пробой фигур)"
+KIND = {"rising": "канал вверх", "falling": "канал вниз", "triangle": "треугольник", "widening": "расширение, не торгуется"}
 SIDE = {1: "лонг", -1: "шорт"}
 
 
@@ -127,7 +130,14 @@ LEGEND = f"""📋 Легенда: какой счёт на каких настр
 • Свеча: {f[:2]} ч, лонг и шорт
 • EMA{cross.FAST} пересекла EMA{cross.SLOW} вверх: лонг на весь счёт. Вниз: шорт на половину счёта
 • Стопа нет, выход по обратному пересечению
-• Старт: {usd(cross.START_CASH)} USDC""" for n, f in enumerate(cross.FRAMES, 2)) + """
+• Старт: {usd(cross.START_CASH)} USDC""" for n, f in enumerate(cross.FRAMES, 2)) + f"""
+
+Счёт 4: пробой каналов и треугольников
+• График: 1 день, только лонг
+• Две линии по двум последним максимумам и двум минимумам. Экстремум: {figures.SWING} свечей с каждой стороны
+• Закрытие выше верхней линии: лонг на весь счёт. Закрытие ниже нижней линии: выход в USDC
+• Стоп под последним минимумом
+• Старт: {usd(figures.START_CASH)} USDC""" + """
 
 Недельный тренд EMA20×50 показан для справки и на сделки не влияет. Все счета учебные, без денег."""
 
@@ -158,6 +168,19 @@ def trend_message(event, account, c, r, today):
         head = f"🔴 {TREND}: ВЫЙТИ В USDC" if event == "sell" else f"🛑 {TREND}: СРАБОТАЛ СТОП, позиция в USDC"
         text = f"{head}\nЦена: {usd(t['exit'])}\nСделка с {t['entry_day']}: {pct(t['net_pct'])} после комиссий"
     return f"{text}{late_note(c, today)}\n\n{describe(c, r)}\n\n{balance(strategy.equity(account, c['close']))}\n{footer(c)}"
+
+
+def figures_message(event, account, c, s, today):
+    if event == "buy":
+        p = account["position"]
+        text = (f"🟢 {FIGURES}: КУПИТЬ BTC/USDC\nЦена закрытия: {usd(p['price'])}\nФигура: {KIND[s['kind']]}, пробита верхняя линия {usd(s['level'])}\n"
+                f"Стоп: {usd(p['stop'])} ({pct((p['stop'] / p['price'] - 1) * 100)})")
+    else:
+        t = account["trades"][-1]
+        text = (f"🛑 {FIGURES}: СРАБОТАЛ СТОП, позиция в USDC" if event == "stop" else
+                f"🔴 {FIGURES}: ВЫЙТИ В USDC\nФигура: {KIND[s['kind']]}, пробита нижняя линия {usd(s['level'])}")
+        text += f"\nЦена: {usd(t['exit'])}\nСделка с {t['entry_day']}: {pct(t['net_pct'])} после комиссий"
+    return f"{text}{late_note(c, today)}\n\n{balance(strategy.equity(account, c['close']), figures.START_CASH)}\n{footer(c)}"
 
 
 def week_line(week, side):
@@ -197,9 +220,18 @@ def cross_status(frame, account, c, x):
     return f"{CROSS[frame]}\nПозиция: {where}\n{averages(x)}\n{balance(cross.equity(account, c['close'], c['end']), cross.START_CASH)}"
 
 
+def figures_status(account, c, s):
+    p, f = account["position"], s["figure"]
+    where = (f"в BTC с {p['day']} по {usd(p['price'])}, стоп {usd(p['stop'])}, сейчас {pct((c['close'] / p['price'] - 1) * 100)}"
+             if p else "в USDC, ждём пробоя вверх")
+    now = f"{KIND[f['kind']]}, линии {usd(f['lower'])} и {usd(f['upper'])}" if f else "сейчас нет"
+    return f"{FIGURES}\nПозиция: {where}\nФигура: {now}\n{balance(strategy.equity(account, c['close']), figures.START_CASH)}"
+
+
 def status(title, state, days, bars, week):
     c, last = days[-1], {"24h": days, "16h": bars}
     parts = [cross_status(f, state["cross"][f], last[f][-1], cross.signal(last[f])) for f in cross.FRAMES]
+    parts.append(figures_status(state["figures"], c, figures.signal(days)))
     trend = "вверх" if week > 0 else "вниз"
     return (f"{title}\nBTC: {usd(c['close'])}\n\n{trend_status(state['account'], c, strategy.rules(days))}\n\n"
             + "\n\n".join(parts) + f"\n\nНедельный тренд EMA20×50: {trend}\n{footer(c)}")
@@ -211,7 +243,7 @@ def new_cross():
 
 def new_state(days, bars):
     return {"started": days[-1]["day"], "last_day": days[-2]["day"], "account": strategy.new_account(),
-            "cross": new_cross(), "last_16h": bars[-1]["end"]}
+            "cross": new_cross(), "last_16h": bars[-1]["end"], "figures": figures.new_account()}
 
 
 def advance(state, days, bars, now):
@@ -222,6 +254,9 @@ def advance(state, days, bars, now):
     if "cross" not in state:  # an account that started before the second system existed
         state.update(cross=new_cross(), last_16h=bars[-1]["end"])
         hello = "➕ Добавлены счета 2 и 3"
+    if "figures" not in state:
+        state["figures"] = figures.new_account()
+        hello = "➕ Добавлен счёт 4: пробой каналов и треугольников"
     if days[0]["day"] > state["last_day"] or bars[0]["end"] > state["last_16h"]:
         raise ValueError("the bot was off for longer than the candle history")
 
@@ -243,6 +278,9 @@ def advance(state, days, bars, now):
         for e in strategy.step(state["account"], c, strategy.wants_long(r)):
             out.append(trend_message(e, state["account"], c, r, now.date()))
         cross_step("24h", seen, week)
+        s = figures.signal(seen)
+        for e in figures.step(state["figures"], c, s):
+            out.append(figures_message(e, state["figures"], c, s, now.date()))
         state["last_day"] = c["day"]
         if dt.date.fromisoformat(c["day"]).weekday() == 6 and not hello:
             out.append(status("📅 Итоги недели", state, seen, bars, week))
@@ -274,7 +312,7 @@ def main(args):
     state = json.loads(path.read_text()) if path.exists() else None
     seconds = int(now.timestamp()) // 57600 * 57600  # the last 16 h close
     bar = dt.datetime.fromtimestamp(seconds, dt.timezone.utc).isoformat()
-    if state and "cross" in state and state["last_day"] >= (now.date() - dt.timedelta(1)).isoformat() and state["last_16h"] >= bar:
+    if state and "cross" in state and "figures" in state and state["last_day"] >= (now.date() - dt.timedelta(1)).isoformat() and state["last_16h"] >= bar:
         return print("already done")
     state, texts = advance(state, *load(), now)
     for t in texts:  # sent before saving: a failure means a repeat, never a lost signal

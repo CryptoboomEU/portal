@@ -5,6 +5,7 @@ from unittest import mock
 
 import bot
 import cross
+import figures
 import strategy
 
 
@@ -123,8 +124,67 @@ class Cross(unittest.TestCase):
         self.assertEqual([state["cross"][f]["cash"] for f in cross.FRAMES], [cross.START_CASH] * 2)
         self.assertEqual(texts[0], bot.LEGEND)
         self.assertEqual(len(texts), 2)
-        self.assertIn("Добавлены счета 2 и 3", texts[1])
+        self.assertIn("Добавлен счёт 4", texts[1])
         self.assertEqual(bot.advance(state, c, bars, after(c[-1], 9))[1], [])
+
+
+def zigzag(points):
+    """Closes on straight lines between (day, price) points."""
+    out = []
+    for (a, x), (b, y) in zip(points, points[1:]):
+        out += [x + (y - x) * k / (b - a) for k in range(b - a)]
+    return out + [points[-1][1]]
+
+
+class Figures(unittest.TestCase):
+    FLAT = [100 + (i % 2) * 0.01 for i in range(400)]
+    TRIANGLE = zigzag([(0, 100), (12, 130), (26, 104), (40, 124), (54, 108), (64, 113)])
+
+    def test_triangle_breaks_up_once_and_exits_on_a_break_down(self):
+        c = series(self.FLAT + self.TRIANGLE)
+        f = figures.signal(c)["figure"]
+        self.assertEqual(f["kind"], "triangle")
+        self.assertTrue(f["lower"] < 113 < f["upper"])
+        up = c + [{**c[-1], "day": "2099-01-01", "close": 122.0, "high": 122.5}]
+        s = figures.signal(up)
+        self.assertEqual((s["side"], s["kind"]), (1, "triangle"))
+        self.assertAlmostEqual(s["stop"], 108 * 0.999)
+        a = figures.new_account()
+        self.assertEqual(figures.step(a, up[-1], s), ["buy"])
+        self.assertEqual(figures.signal(up + [{**up[-1], "day": "2099-01-02", "close": 123.0}])["side"], 0)
+        down = figures.signal(c + [{**c[-1], "day": "2099-01-01", "close": 100.0, "low": 99.0}])
+        self.assertEqual(down["side"], -1)
+        self.assertEqual(figures.step(a, {**c[-1], "low": 109.0, "close": 109.5}, down), ["sell"])
+        self.assertAlmostEqual(a["cash"], figures.START_CASH * 109.5 / 122 * (1 - 0.0027) ** 2)
+
+    def test_stop_fills_inside_the_day_or_at_the_open(self):
+        for open_, fill in ((120, 108), (100, 100)):
+            a = figures.new_account()
+            figures.step(a, dict(day="2026-01-01", close=122.0), {"side": 1, "stop": 108.0})
+            self.assertEqual(figures.step(a, dict(day="2026-01-02", open=open_, low=95, close=101), {"side": 0}), ["stop"])
+            self.assertEqual(a["trades"][-1]["exit"], fill)
+
+    def test_a_swing_is_unknown_until_enough_candles_have_passed(self):
+        c = series(self.FLAT + zigzag([(0, 100), (12, 130), (30, 104)]))
+        points = figures.swings(c)
+        self.assertNotIn(412, [p[0] for p in points[412 + figures.SWING - 1]])
+        self.assertIn(412, [p[0] for p in points[412 + figures.SWING]])
+
+    def test_account_4_joins_a_running_bot_and_sends_its_signal(self):
+        c = series(self.FLAT + self.TRIANGLE + [122.0])
+        bars = cross.bars_16h(split(c))
+        known = [b for b in bars if b["end"] <= c[-2]["end"]]
+        old, _ = bot.advance(None, c[:-1], known, after(c[-2]))
+        old["account"]["cash"] = 3000.0
+        old["last_day"] = c[-2]["day"]
+        del old["figures"]
+        state, texts = bot.advance(old, c[:-1], known, after(c[-2]))
+        self.assertEqual((state["account"]["cash"], texts[0]), (3000.0, bot.LEGEND))
+        state, texts = bot.advance(state, c, bars, after(c[-1]))
+        text = next(t for t in texts if "Счёт 4" in t)
+        self.assertIn("КУПИТЬ", text)
+        self.assertIn("треугольник", text)
+        self.assertEqual(bot.advance(state, c, bars, after(c[-1]))[1], [])
 
 
 class Run(unittest.TestCase):
