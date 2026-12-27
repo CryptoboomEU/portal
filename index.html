@@ -388,13 +388,14 @@ function join16h(b){
   }
   return o;
 }
-async function fetchBars(sym, tf){
+async function fetchBars(sym, tf, pages=1){
   const t = TFS.find(x=>x[0]===tf);
   if (isCrypto(sym)){
     let k;
     try{
       const q = `/api/v3/klines?symbol=${sym}&interval=${t[1]}&limit=1000`; k = await binance(q);
-      if (tf==='16H') for (let n=0; n<2 && k.length===1000*(n+1); n++) k = (await binance(q+'&endTime='+(k[0][0]-1))).concat(k); /* 1000 days, like 1D */
+      if (tf==='16H') pages=3; /* 1000 days, like 1D */
+      for (let n=1; n<pages && k.length===1000*n; n++) k = (await binance(q+'&endTime='+(k[0][0]-1))).concat(k);
     }
     catch(e){ try{ return await bybitBars(sym, tf); }catch(e2){ if (e.net && e2.net) throw e; throw e.net ? e2 : e; } }
     const b = k.map(r=>({time:Math.floor(r[0]/1000), open:+r[1], high:+r[2], low:+r[3], close:+r[4], volume:+r[5]}));
@@ -456,10 +457,11 @@ function fresh(c, sym, tf){
   if (!isCrypto(sym) && c.closed && !marketOpen() && age < 16*3600e3) return true;
   return false;
 }
-function loadBars(sym, tf){
-  const k = sym+'|'+tf, c = cacheGet(k);
+function loadBars(sym, tf, pages=1){ /* pages: thousands of candles, crypto only */
+  if (!isCrypto(sym)) pages=1;
+  const k = sym+'|'+tf+(pages>1?'|'+pages:''), c = cacheGet(k);
   if (fresh(c, sym, tf)) return Promise.resolve(c.bars);
-  if (!inflight.has(k)){ const p = fetchBars(sym, tf).then(b=>{ cachePut(k, b, !isCrypto(sym)); return b; }).finally(()=>inflight.delete(k)); inflight.set(k, p); }
+  if (!inflight.has(k)){ const p = fetchBars(sym, tf, pages).then(b=>{ cachePut(k, b, !isCrypto(sym)); return b; }).finally(()=>inflight.delete(k)); inflight.set(k, p); }
   return inflight.get(k);
 }
 
@@ -523,7 +525,8 @@ function sigStats(B, sig, hold, dir){
   return {total, n:rs.length, avg:rs.reduce((a,b)=>a+b,0)/rs.length, med, win:rs.filter(x=>x*dir>0).length/rs.length*100,
     base:base.reduce((a,b)=>a+b,0)/base.length, bwin:base.filter(x=>x*dir>0).length/base.length*100};
 }
-/* ---------- strategies: with default settings the same rules as the Telegram bot in signals/ (strategy.py, cross.py and figures.py) ---------- */
+/* ---------- strategies: with default settings the same rules as the Telegram bot in signals/ (strategy.py, cross.py and figures.py).
+   Smart Money has no paper account: its defaults are the rules tested on BTC 4H. ---------- */
 const PAIRS=['1x2','1x3','1x4','2x3','2x4','3x4'].map(p=>[p,'EMA'+p[0]+' × EMA'+p[2]]);
 /* field: [key, label, default, min, max, step] | [key, label, true/false] | [key, label, default, [[value, text]…]] | [key, label, '#color'] */
 const MONEY=[['fee','Fee per side, %',0.25,0,5,0.01],['slip','Slippage per side, %',0.02,0,5,0.01],['bL','Borrowing USDC, % a year',5.51,0,100,0.01]];
@@ -556,7 +559,17 @@ const STRATS={
       ['Exit',[['xo','Exit on the opposite breakout',true],['stop','Stop type','swing',[['swing','Last swing'],['line','Broken line'],['atr','ATR'],['pct','Percent'],['none','No stop']]],['stM','Swing stop: at least, ATR',0.5,0,20,0.1],['stA','Line or ATR stop: distance, ATR',1,0.1,20,0.1],['stP','Percent stop, %',15,0.1,90,0.5],
         ['trail','Trailing stop','none',[['none','None'],['atr','ATR'],['swing','New swings']]],['trK','Trailing distance, ATR',3,0.1,20,0.1],['tgt','Target, × figure height (0 = none)',0,0,20,0.1],['maxN','Exit after N candles (0 = never)',0,0,1000,1]]],
       ['Costs',MONEY.concat([['bS','Borrowing BTC, % a year',1.56,0,100,0.01]])],
-      ['Look',LOOK.concat([['blk','Breakouts blocked by a filter',true],['stL','Stop line',true],['fig','Figures shown for','traded',[['traded','Trades'],['all','All breakouts'],['none','Nothing']]],['cur','Current figure',true],['cU','Up breakout color','#4c8dff'],['cD','Down breakout color','#ff9f43'],['cC','Current figure color','#c9d1d9'],['l1','SMA line, when the trend filter is on',true],['c1','SMA color','#c77dff']])]]}
+      ['Look',LOOK.concat([['blk','Breakouts blocked by a filter',true],['stL','Stop line',true],['fig','Figures shown for','traded',[['traded','Trades'],['all','All breakouts'],['none','Nothing']]],['cur','Current figure',true],['cU','Up breakout color','#4c8dff'],['cD','Down breakout color','#ff9f43'],['cC','Current figure color','#c9d1d9'],['l1','SMA line, when the trend filter is on',true],['c1','SMA color','#c77dff']])]]},
+  'st:smc':{menu:'Smart Money: sweep and structure break', accounts:{}, tested:'4H', pages:6, run:runSmc, title:P=>'Smart Money', warm:P=>Math.max(50, P.swN*12),
+    groups:[
+      ['Structure',[['swN','Swing: candles on each side',5,1,100,1],['brk','Enter on','any',[['any','Any break'],['mss','MSS (reversal)'],['bos','BOS (trend)']]],['imp','Largest candle body of the move at least, ATR (0 = any)',0,0,10,0.1]]],
+      ['Liquidity sweep',[['sw','Only after a sweep',true],['swM','Earlier swings to look at',3,1,20,1],['swB','Close back within, candles after the sweep',1,0,20,1]]],
+      ['Higher timeframe',[['htf','Its structure must agree (auto: 1D for 4H)','auto',[['auto','Auto'],['4H','4H'],['1D','1D'],['1W','1W'],['1M','1M'],['off','Do not check']]],['hN','Swing there: candles on each side',3,1,50,1]]],
+      ['Position',[['kL','Long, % of the account',100,0,300,5],['kS','Short, % of the account',50,0,300,5]]],
+      ['Exit',[['xo','Exit on the opposite structure break',true],['stop','Stop type','swing',[['swing','Behind the sweep'],['atr','ATR'],['pct','Percent'],['none','No stop']]],['stM','Stop behind the sweep: extra, ATR',0.1,0,20,0.05],['stA','ATR stop: distance, ATR',2,0.1,20,0.1],['stP','Percent stop, %',5,0.1,90,0.5],
+        ['trail','Move the stop to new swings',false],['tgt','Target, × risk (0 = none)',0,0,50,0.5],['atrN','ATR length (used in all ATR settings)',14,1,200,1]]],
+      ['Costs',MONEY.concat([['bS','Borrowing BTC, % a year',1.56,0,100,0.01]])],
+      ['Look',LOOK.concat([['blk','Signals against the higher timeframe',true],['stL','Stop line',true],['lv','Sweep and break lines for','traded',[['traded','Trades'],['all','All breaks'],['none','Nothing']]],['cur','Current swing levels',true],['cW','Sweep color','#ff9f43'],['cB','Structure break color','#4c8dff'],['cC','Current level color','#8b98a5']])]]}
 };
 const stratKey = ind => Object.keys(STRATS).find(k=>ind[k]);
 const stFields = key => STRATS[key].groups.flatMap(g=>g[1].map(f=>[g[0],...f]));
@@ -711,9 +724,87 @@ function runFigs(B, P, warm){
   if (t&&side&&t.target!=null) rows.push(['Target',fmt(t.target)]);
   return {state, marks, A, stops, figs, info:rows, rows:[], lines:[[sm,'SMA'+P.trN,P.tr&&P.l1,P.c1,P.tr]]};
 }
+/* Smart Money. Structure turns up when a candle closes above the last confirmed swing high (down: below the last swing low).
+   A break against the previous direction is an MSS, with it a BOS. Sweep: the wick that started the move took an older swing low,
+   nothing had closed below that low before, and price closed back above it. Shorts are the mirror image. */
+class Structure {
+  constructor(n){ this.n=n; this.b=[]; this.dir=0; this.hi=null; this.lo=null; } /* hi, lo: {i, y, open}, open = not broken yet */
+  pivot(p,k,s){ const b=this.b, y=b[p][k]; for (let j=p-this.n;j<=p+this.n;j++) if ((b[j][k]-y)*s>0) return false; return true; }
+  push(x){ /* a closed candle; returns null or {side, mss, x0, y} */
+    const b=this.b; b.push(x); const i=b.length-1, p=i-this.n;
+    if (p>=this.n){ if (this.pivot(p,'high',1)) this.hi={i:p,y:b[p].high,open:true}; if (this.pivot(p,'low',-1)) this.lo={i:p,y:b[p].low,open:true}; }
+    const l = this.hi&&this.hi.open&&x.close>this.hi.y ? [1,this.hi] : this.lo&&this.lo.open&&x.close<this.lo.y ? [-1,this.lo] : null;
+    if (!l) return null;
+    const mss=this.dir!==l[0]; this.dir=l[0]; l[1].open=false; return {side:l[0], mss, x0:l[1].i, y:l[1].y};
+  }
+}
+const HTF_AUTO={'15m':'4H','1H':'1D','4H':'1D','16H':'1W','1D':'1W','1W':'1M','1M':'off'}, TF_SEC={'15m':900,'1H':3600,'4H':14400,'16H':57600,'1D':86400,'1W':604800,'1M':2592000};
+const htfStart=(t,h)=>{ if (h==='1M'){ const d=new Date(t*1000); return Date.UTC(d.getUTCFullYear(),d.getUTCMonth(),1)/1000; } const o=h==='1W'?345600:0; return Math.floor((t-o)/TF_SEC[h])*TF_SEC[h]+o; }; /* weeks start on Monday */
+function runSmc(B, P, warm, tf){
+  const n=B.length, A=new Paper(P), state=[], marks=[], stops=[], segs=[], atr=wilder(trueRange(B),P.atrN), S1=new Structure(P.swN), S2=new Structure(P.hN);
+  const auto=P.htf==='auto'?HTF_AUTO[tf]:P.htf, own=TF_SEC[tf], h=auto==='off'||TF_SEC[auto]<=own?null:auto;
+  let big=null, whole=false; /* the higher candle being built; whole: seen from its start */
+  const higher=i=>{ /* only higher candles that have closed count */
+    const b=B[i], t=secs(b.time), st=htfStart(t,h);
+    if (big&&big.t!==st){ if (whole) S2.push(big); big=null; whole=true; }
+    if (!big) big={t:st,high:b.high,low:b.low,close:b.close}; else { big.high=Math.max(big.high,b.high); big.low=Math.min(big.low,b.low); big.close=b.close; }
+    if (htfStart(t+own,h)!==st){ if (whole||t===st) S2.push(big); big=null; whole=true; }
+  };
+  const lowKey=s=>s>0?'low':'high', far=(s,a,b)=>(a-b)*s; /* far>0: a is on the safe side of b */
+  const move=(q,i)=>{ /* the move that made the break: where it began, which swing it swept, its largest body */
+    const s=q.side, k=lowKey(s); let j=q.x0; for (let m=q.x0;m<=i;m++) if (far(s,B[m][k],B[j][k])<=0) j=m;
+    let sw=null, best=null, seen=0, imp=0;
+    for (let m=j;m<=i;m++) imp=Math.max(imp,(B[m].close-B[m].open)*s/atr[m]);
+    for (let m=j-P.swN-1;m>P.swN&&seen<P.swM&&j-m<200;m--){
+      if (!S1.pivot(m,k,-s)) continue;
+      const y=B[m][k];
+      if ((best==null||far(s,y,best)<0)&&far(s,B[j][k],y)<0){
+        let ok=false; for (let c=j;c<=Math.min(i,j+P.swB);c++) if (far(s,B[c].close,y)>0) ok=true;
+        for (let c=m+1;c<j&&ok;c++) if (far(s,B[c].close,y)<0) ok=false;
+        if (ok){ sw={i:m,y}; break; }
+      }
+      best=best==null||far(s,y,best)<0?y:best; seen++;
+    }
+    return {j, y:B[j][k], sw, imp};
+  };
+  let side=0, target=null;
+  for (let i=0;i<n;i++){
+    const b=B[i], q=S1.push(b); if (h) higher(i);
+    if (i<=warm){ state.push(null); stops.push(null); continue; }
+    let go=null, blocked=0, m=null;
+    if (q){
+      m=move(q,i);
+      if ((!P.sw||m.sw)&&(P.brk==='any'||q.mss===(P.brk==='mss'))&&(!P.imp||m.imp>=P.imp)){ if (!h||S2.dir===q.side) go=q; else blocked=q.side; }
+    }
+    const was=side, leave=(x,text)=>{ A.close(b,x); if (text) marks.push({i, text, dir:-was}); side=0; };
+    let shown=false;
+    if (side){
+      const x=A.hit(b);
+      if (x!=null) leave(x,'STOP');
+      else if (target!=null&&(side>0?b.high>=target:b.low<=target)) leave(side>0?Math.max(b.open,target):Math.min(b.open,target),'EXIT target');
+      else if (P.xo&&S1.dir===-side) leave(b.close, go&&A.size[go.side]?null:'EXIT');
+      else if (P.trail){ const l=side>0?S1.lo:S1.hi; if (l&&far(side,b.close,l.y)>0) A.p.stop=A.p.stop==null?l.y:side>0?Math.max(A.p.stop,l.y):Math.min(A.p.stop,l.y); }
+    }
+    if (!side&&go&&A.size[go.side]){
+      const s=go.side, y={swing:m.y-s*P.stM*atr[i], atr:b.close-s*P.stA*atr[i], pct:b.close*(1-s*P.stP/100), none:null}[P.stop], ref=y==null?m.y:y;
+      if (A.open(i,b,s,y)){ side=s; target=P.tgt?b.close+(b.close-ref)*P.tgt:null; marks.push({i, text:s>0?'LONG':'SHORT', dir:s}); shown=true; }
+    } else if (blocked&&!side&&A.size[blocked]) marks.push({i, blocked:true, dir:blocked});
+    if (q&&(P.lv==='all'||(P.lv==='traded'&&shown))){
+      segs.push({a:q.x0, b:i, y:q.y, col:P.cB, text:q.mss?'MSS':'BOS', up:q.side>0});
+      if (m.sw) segs.push({a:m.sw.i, b:m.j, y:m.sw.y, col:P.cW, text:'sweep', up:q.side<0});
+    }
+    A.mark(b); state.push(side); stops.push(A.p?A.p.stop:null);
+  }
+  if (P.cur) for (const l of [S1.hi,S1.lo]) if (l&&l.open) segs.push({a:l.i, b:n-1, y:l.y, col:P.cC, dash:true});
+  const word=d=>d>0?['up','up']:d<0?['down','dn']:['not known yet',''], info=[['Structure '+tf,...word(S1.dir)]];
+  if (h) info.push(['Structure '+h,...word(S2.dir)]);
+  info.push(['Break up above',S1.hi&&S1.hi.open?fmt(S1.hi.y):'waiting for a swing'],['Break down below',S1.lo&&S1.lo.open?fmt(S1.lo.y):'waiting for a swing']);
+  if (side&&target!=null) info.push(['Target',fmt(target)]);
+  return {state, marks, A, stops, segs, info, rows:[], lines:[]};
+}
 /* Trend background and LONG / SHORT labels, drawn inside the chart so that they follow zoom and scroll */
 class StratLayer {
-  constructor(){ this.d=null; const v=(z,f)=>({zOrder:()=>z, renderer:()=>({draw:t=>{ if(this.d) t.useMediaCoordinateSpace(o=>f.call(this,o.context,o.mediaSize)); }})}); this.v=[v('bottom',this.bands), v('top',this.figures), v('top',this.stops), v('top',this.labels)]; }
+  constructor(){ this.d=null; const v=(z,f)=>({zOrder:()=>z, renderer:()=>({draw:t=>{ if(this.d) t.useMediaCoordinateSpace(o=>f.call(this,o.context,o.mediaSize)); }})}); this.v=[v('bottom',this.bands), v('top',this.figures), v('top',this.levels), v('top',this.stops), v('top',this.labels)]; }
   attached(p){ this.p=p; }
   detached(){ this.p=null; }
   paneViews(){ return this.v; }
@@ -739,6 +830,16 @@ class StratLayer {
         c.stroke();
       }
       for (const s of g.f.p){ const y=this.p.series.priceToCoordinate(Math.exp(s[1])); if (y==null) continue; c.beginPath(); c.arc(ts.logicalToCoordinate(s[0]),y,2.5,0,7); c.fill(); }
+    }
+    c.setLineDash([]);
+  }
+  levels(c){ /* price levels with a short name: sweeps, structure breaks, current swings */
+    const ts=this.p.chart.timeScale(), [a,b]=this.range(); c.font='600 10px system-ui,-apple-system,"Segoe UI",Roboto,sans-serif'; c.textAlign='center'; c.textBaseline='middle';
+    for (const g of this.d.segs||[]){
+      if (g.a>b||g.b<a) continue;
+      const y=this.p.series.priceToCoordinate(g.y), x0=ts.logicalToCoordinate(g.a), x1=ts.logicalToCoordinate(g.b); if (y==null) continue;
+      c.strokeStyle=c.fillStyle=g.col; c.lineWidth=1.5; c.setLineDash(g.dash?[6,4]:[]); c.beginPath(); c.moveTo(x0,y); c.lineTo(x1,y); c.stroke();
+      if (g.text&&ts.options().barSpacing>=2.5) c.fillText(g.text,(x0+x1)/2,y+(g.up?-8:9));
     }
     c.setLineDash([]);
   }
@@ -793,6 +894,7 @@ class Screen {
     this.dl = new DrawLayer(this);
   }
   get cfg(){ return S.scr[this.i]; }
+  get pages(){ const k=stratKey(this.cfg.ind); return k&&/^(15m|1H|4H)$/.test(this.cfg.tf)&&STRATS[k].pages||1; } /* rare signals need a longer history */
   q(sel){ return this.el.querySelector(sel); }
   msg(html){ const m=this.q('.msg'); if(!html){ m.hidden=true; m.innerHTML=''; return; } m.hidden=false; m.innerHTML='<div class="box">'+html+'</div>'; }
   destroy(){ this.dl.destroy(); this.ro.disconnect(); if(this.chart) this.chart.remove(); this.el.remove(); }
@@ -820,7 +922,7 @@ class Screen {
     if (ind.sma2) ser.sma2 = chart.addSeries(LW.LineSeries, line(css('--sma2')));
     if (ind.ema) ser.ema = chart.addSeries(LW.LineSeries, line(css('--ema')));
     this.sl=null; this.sline=[];
-    if (st){ this.sl=new StratLayer(); ser.c.attachPrimitive(this.sl); this.sline=[0,1,2,3].slice(0,{'st:cross':4,'st:figs':1}[st]||3).map(()=>chart.addSeries(LW.LineSeries, line('#888'))); }
+    if (st){ this.sl=new StratLayer(); ser.c.attachPrimitive(this.sl); this.sline=[0,1,2,3].slice(0,{'st:cross':4,'st:figs':1,'st:smc':0}[st]??3).map(()=>chart.addSeries(LW.LineSeries, line('#888'))); }
     const lvl = (s,v)=>s.createPriceLine({price:v,color:'#4a5562',lineStyle:2,lineWidth:1,axisLabelVisible:false});
     const osc = {priceFormat:{type:'price',precision:1,minMove:0.1}};
     const mk = {
@@ -907,9 +1009,9 @@ class Screen {
     const head=(cls,word)=>`<div class="sth"><b>${name}</b>${word?`<span class="${cls}">${word}</span>`:''}${btn('eye',off?'Show on the chart':'Hide from the chart','👁',off?'off':'')}${btn('set','Settings','⚙')}${btn('del','Remove from the chart','✕')}</div>`;
     const clear=()=>{ this.sl.set(null); this.sline.forEach(x=>x.setData([])); };
     if (off||n<=warm+1){ clear(); box.innerHTML=head('bn',off?'':'NOT ENOUGH HISTORY'); return; }
-    const r=T.run(all.slice(0,n),P,warm), live=n<all.length?T.run(all,P,warm):null, state=r.state.slice(), marks=r.marks.slice(), A=r.A;
+    const r=T.run(all.slice(0,n),P,warm,tf), live=n<all.length?T.run(all,P,warm,tf):null, state=r.state.slice(), marks=r.marks.slice(), A=r.A;
     if (live){ state.push(state[i]); live.marks.filter(m=>m.i===n).forEach(m=>marks.push(m.blocked?m:Object.assign({live:true},m,{text:m.text+'?'}))); }
-    this.sl.set({bars:all, state, marks, P, stops:r.stops, figs:r.figs});
+    this.sl.set({bars:all, state, marks, P, stops:r.stops, figs:r.figs, segs:r.segs});
     (live||r).lines.forEach((l,k)=>{ this.sline[k].applyOptions({color:l[3]}); this.sline[k].setData(l[2]?pts(all,l[0].map((x,j)=>j<warm?null:x)):[]); });
     const day=t=>new Date(secs(t)*1000).toISOString().slice(0,10), row=(a,b,c)=>`<tr><td>${a}</td><td class="${c||''}">${b}</td></tr>`, last=all[all.length-1].close, sg=x=>x>=0?'up':'dn';
     const s=state[i], word=s>0?'LONG':s<0?'SHORT':'IN USDC', acc=S.sym==='BTCUSDC'&&T.accounts[tf], real=r.marks.filter(m=>!m.blocked), mk=real[real.length-1], won=A.trades.filter(t=>t.net>0).length, p1=x=>(x>=0?'+':'−')+Math.abs(x*100).toFixed(1)+'%';
@@ -923,7 +1025,7 @@ class Screen {
     const f=marks.find(x=>x.live); if (f) m+=row('At this candle’s close', f.text, f.dir>0?'up':'dn');
     if (real.length) m+=row(`Test from ${day(all[real[0].i].time)}`, `${A.trades.length} closed${A.trades.length?`, ${Math.round(won/A.trades.length*100)}% won`:''}`)
       +row('Result after fees', p1(A.value-1), sg(A.value-1))+row('Worst drawdown', p1(A.dd));
-    const note=[stIsBot(key,P) ? (acc?'Same rules as paper account '+acc:'Bot rules, but its paper accounts run on BTCUSDC '+Object.keys(T.accounts).join(' and ')) : 'Your own settings. The Telegram bot keeps its rules.'];
+    const note=[T.tested ? (stIsBot(key,P)?(tf===T.tested?`The rules tested on BTC ${tf}.`:`Tested on BTC: it held up only on ${T.tested}.`):'Your own settings.')+' Not in the Telegram bot.' : stIsBot(key,P) ? (acc?'Same rules as paper account '+acc:'Bot rules, but its paper accounts run on BTCUSDC '+Object.keys(T.accounts).join(' and ')) : 'Your own settings. The Telegram bot keeps its rules.'];
     if (warm<need) note.push('Little history for averages this long: values at the start are rough.');
     m+=`<tr><td colspan="2" class="n">${note.join('<br>')}</td></tr>`;
     this.srows=`<table>${m}</table>`;
@@ -995,7 +1097,7 @@ class Screen {
     const id = ++this.loadId;
     this.build(); this.bars=[]; this.q('.stp').hidden=true; if (this.i===S.act) this.showStats(); this.legend(-1); this.msg('Loading…');
     try{
-      const b = await loadBars(S.sym, this.cfg.tf); if (id!==this.loadId) return;
+      const b = await loadBars(S.sym, this.cfg.tf, this.pages); if (id!==this.loadId) return;
       if (!b.length) throw new Error('No data');
       this.bars = b; this.msg(''); this.setData(true);
     }catch(e){
@@ -1006,7 +1108,7 @@ class Screen {
       else this.msg('Could not load <b>'+esc(S.sym)+'</b> '+esc(this.cfg.tf)+': '+esc(e.message)+'<br><span style="font-size:12px">Crypto: tickers like BTCUSDT. Stocks: NYSE or Nasdaq tickers like AAPL.</span>');
     }
   }
-  async refresh(){ const id=this.loadId; try{ const nb = await loadBars(S.sym,this.cfg.tf); if(id===this.loadId && nb.length && this.bars.length){ this.bars=nb; this.setData(false); } }catch(e){} }
+  async refresh(){ const id=this.loadId; try{ const nb = await loadBars(S.sym,this.cfg.tf,this.pages); if(id===this.loadId && nb.length && this.bars.length){ this.bars=nb; this.setData(false); } }catch(e){} }
   rebuild(){ this.q('.stp').hidden=true; this.build(); if (this.bars.length) this.setData(true); }
 }
 
@@ -1117,7 +1219,7 @@ $('indMenu').onclick = e => {
   if (e.target.closest('[data-params]')){ closeMenus(); openSettings(); return; }
   const b=e.target.closest('[data-i]'); const s=act(); if(!b||!s) return; const k=b.dataset.i;
   if (STRATS[k]) Object.keys(STRATS).forEach(x=>{ if (x!==k) delete s.cfg.ind[x]; }), s.cfg.sth=false; /* one strategy per screen */
-  s.cfg.ind[k]=!s.cfg.ind[k]; if(!s.cfg.ind[k]) delete s.cfg.ind[k]; save(); syncUI(); s.rebuild(); };
+  const deep=s.pages; s.cfg.ind[k]=!s.cfg.ind[k]; if(!s.cfg.ind[k]) delete s.cfg.ind[k]; save(); syncUI(); if (s.pages!==deep) s.load(); else s.rebuild(); };
 $('f').onsubmit = e => { e.preventDefault(); const s=norm($('q').value); if(s){ S.sym=s; renderWL(); loadAll(); $('q').blur(); } };
 $('star').onclick = () => { if (S.wl.includes(S.sym)) S.wl=S.wl.filter(s=>s!==S.sym); else { S.wl.push(S.sym); if (isCrypto(S.sym)) quotesCrypto(); else quotesStocks(false,[S.sym]); } save(); renderWL(); syncUI(); };
 function openSettings(){
@@ -1135,7 +1237,7 @@ function stForm(key, P){
       : typeof d==='string' ? `<input type="color" id="${id}" value="${v}">` : `<input type="number" inputmode="decimal" id="${id}" value="${v}" min="${f[3]}" max="${f[4]}" step="${f[5]===1?1:'any'}">`;
     return `<label>${f[1]}${el}</label>`; }).join('')+'</fieldset>').join('');
 }
-function openStrat(scr, key){ stFor={scr,key}; const P=stParams(key,(scr.cfg.sp||{})[key]); $('st_t').textContent=STRATS[key].menu+' · '+scr.cfg.tf; stForm(key,P); $('sdlg').showModal(); $('st_f').scrollTop=0; }
+function openStrat(scr, key){ stFor={scr,key}; const P=stParams(key,(scr.cfg.sp||{})[key]); $('st_r').textContent=STRATS[key].tested?'Default settings':'Bot settings'; $('st_t').textContent=STRATS[key].menu+' · '+scr.cfg.tf; stForm(key,P); $('sdlg').showModal(); $('st_f').scrollTop=0; }
 $('st_c').onclick = () => $('sdlg').close();
 $('st_r').onclick = () => stForm(stFor.key, stParams(stFor.key));
 $('stf').onsubmit = e => {
