@@ -19,6 +19,13 @@ A personal, noise-free charting page: candles, chosen indicators, a local watchl
 - Watchlist saved locally.
 - Drawing tools on the left toolbar (a row on phones): trend line, ray, extended line, arrow, horizontal and vertical lines, parallel channel, regression trend, pitchfork, Fib retracement, trend-based Fib extension, Fib time zones, Fib speed fan, Gann fan, rectangle, ellipse, triangle, brush, text, price label, price/date ranges, long and short positions. Click the small corner arrow (or long-press) to pick a tool in a group. Click to place points or drag; select a drawing to move it, drag its handles, change color, width, dash or delete it. Magnet snaps to open/high/low/close; Ctrl+Z undoes, Del deletes. Drawings are saved per ticker and show on every timeframe and screen.
 
+## BTC signals in Telegram
+`signals/` is a separate indicator for BTC/USDC on the daily chart. GitHub Actions runs it after each daily close (00:00 UTC); it messages only on a change of position, plus a Monday summary. It keeps a paper account of 2700 USDC on the `bot-state` branch and has no exchange keys. Statistics on history, not trading advice.
+
+- Long when at least two hold: close above SMA100; EMA20 above EMA100; a close above the 50-day high, until a close below the 25-day low. Otherwise in USDC. Emergency stop 15% below entry.
+- Setup: create a bot with [@BotFather](https://t.me/BotFather) and save its token as the repository secret `TELEGRAM_BOT_TOKEN`. Send the bot any message, run the "BTC signals" workflow in `chat-id` mode, and save the number it replies with as `TELEGRAM_CHAT_ID`. Run the workflow once in `run` mode.
+- Try it: `python3 signals/bot.py --dry-run`. Tests: `python3 -m unittest discover signals`.
+
 Single static file (`index.html`) using [Lightweight Charts](https://github.com/tradingview/lightweight-charts) 5.0.9.
 
 ![desktop](docs/screenshot-desktop.png)

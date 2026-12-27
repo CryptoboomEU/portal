@@ -1,0 +1,61 @@
+name: BTC signals
+
+on:
+  schedule:
+    # The daily candle closes at 00:00 UTC. Later runs only matter if an earlier one was late or failed.
+    - cron: "7 0,1,3,6,12 * * *"
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: What to do
+        type: choice
+        options: [run, chat-id]
+        default: run
+  pull_request:
+    paths: ["signals/**", ".github/workflows/signals.yml"]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 -m unittest discover signals
+      - run: python3 signals/bot.py --dry-run
+
+  signals:
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    concurrency: btc-signals
+    env:
+      TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+      TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+      - if: inputs.mode == 'chat-id'
+        run: python3 signals/bot.py --chat-id
+      - if: inputs.mode != 'chat-id'
+        name: Update the paper account and send messages
+        run: |
+          # The account lives on its own branch, so main and the website are not touched.
+          if git ls-remote --exit-code origin refs/heads/bot-state > /dev/null; then
+            git fetch --depth 1 origin bot-state
+            git worktree add --detach ../state FETCH_HEAD
+          else
+            git worktree add --detach --no-checkout ../state
+            git -C ../state checkout --orphan bot-state
+            git -C ../state rm -rfq --cached .
+          fi
+          python3 signals/bot.py ../state/state.json
+          cd ../state
+          git add -A state.json 2> /dev/null || exit 0
+          git diff --cached --quiet && exit 0
+          git -c user.name=btc-signals -c user.email=btc-signals@users.noreply.github.com commit -qm "Update paper account"
+          git push origin HEAD:refs/heads/bot-state
