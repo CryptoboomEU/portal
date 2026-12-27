@@ -1,0 +1,10 @@
+{
+ "started": "2026-12-26",
+ "last_day": "2026-12-26",
+ "account": {
+  "cash": 2700.0,
+  "position": null,
+  "wait": false,
+  "trades": []
+ }
+}
