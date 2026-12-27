@@ -4,6 +4,7 @@ import unittest
 from unittest import mock
 
 import bot
+import cross
 import strategy
 
 
@@ -60,6 +61,36 @@ class Account(unittest.TestCase):
         self.assertAlmostEqual(a["trades"][-1]["exit"], 78)
 
 
+class Cross(unittest.TestCase):
+    def day(self, close, day):
+        return dict(day=day, open=close, high=close, low=close, close=close)
+
+    def test_new_account_waits_for_a_cross(self):
+        a = cross.new_account()
+        self.assertEqual(cross.step(a, self.day(100, "2026-01-01"), {"side": -1, "crossed": False}), (None, False))
+        self.assertIsNone(a["position"])
+
+    def test_short_earns_on_a_fall_and_reverses_into_a_long(self):
+        a = cross.new_account()
+        cross.step(a, self.day(100, "2026-01-01"), {"side": -1, "crossed": True})
+        stake = strategy.START_CASH * (1 - 0.0027)
+        self.assertAlmostEqual(cross.equity(a, 80, "2026-01-01"), stake * 1.2)
+        closed, opened = cross.step(a, self.day(80, "2027-01-01"), {"side": 1, "crossed": True})
+        value = stake * (1.2 - 0.0156 * 365 / 365.25 - 0.8 * 0.0027)
+        self.assertTrue(opened)
+        self.assertAlmostEqual(closed["net_pct"], (value / strategy.START_CASH - 1) * 100, 2)
+        self.assertEqual(a["position"]["side"], 1)
+        self.assertAlmostEqual(a["position"]["paid"], value)
+
+    def test_running_account_gets_the_second_one_and_keeps_its_own(self):
+        c = series(DOWN)
+        old = {"started": c[-2]["day"], "last_day": c[-2]["day"], "account": {**strategy.new_account(), "cash": 3000.0}}
+        state, texts = bot.advance(old, c, dt.date.fromisoformat(c[-1]["day"]) + dt.timedelta(1))
+        self.assertEqual(state["account"]["cash"], 3000.0)
+        self.assertEqual(state["cross"]["cash"], strategy.START_CASH)
+        self.assertIn("Добавлен второй", texts[0])
+
+
 class Run(unittest.TestCase):
     def test_missed_days_are_caught_up_once_and_marked_late(self):
         c = series(DOWN + [DOWN[-1] + 4 * i for i in range(1, 80)])
@@ -68,6 +99,7 @@ class Run(unittest.TestCase):
         last = dt.date.fromisoformat(c[-1]["day"]) + dt.timedelta(1)
         state, texts = bot.advance(state, c, last)
         buys = [t for t in texts if "КУПИТЬ" in t]
+        self.assertEqual(len([t for t in texts if "ОТКРЫТЬ ЛОНГ" in t]), 1)
         self.assertEqual(len(buys), 1)
         self.assertIn("опоздал", buys[0])
         self.assertEqual(bot.advance(state, c, last)[1], [])

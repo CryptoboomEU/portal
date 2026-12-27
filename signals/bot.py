@@ -1,4 +1,4 @@
-"""Daily run: read finished candles, update the paper account, send Telegram messages on changes.
+"""Daily run: read finished candles, update the paper accounts, send Telegram messages on changes.
 
     bot.py STATE.json     normal run; needs TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID
     bot.py --dry-run      print today's status, send and save nothing
@@ -18,6 +18,7 @@ import urllib.request
 import zipfile
 from pathlib import Path
 
+import cross
 import strategy
 
 SYMBOL = "BTCUSDC"
@@ -100,53 +101,91 @@ def describe(candle, r):
             f"{mark(r['breakout'])} Пробой максимума 50 дней в силе")
 
 
-def account_line(account, price):
-    return f"Учебный счёт: {usd(strategy.equity(account, price))} USDC (старт {usd(strategy.START_CASH)})"
+TREND, CROSS = "Тренд 2 из 3", f"EMA{cross.FAST}×{cross.SLOW}"
+SIDE = {1: "лонг", -1: "шорт"}
 
 
-def message(event, account, c, r, today):
-    day = dt.date.fromisoformat(c["day"])
+def balance(value):
+    return f"Учебный счёт: {usd(value)} USDC (старт {usd(strategy.START_CASH)})"
+
+
+def late_note(c, today):
+    late = (today - dt.date.fromisoformat(c["day"])).days - 1
+    return f"\n⚠️ Сигнал опоздал на {late} дн., цена могла уйти." if late > 0 else ""
+
+
+def footer(c):
+    return f"Свеча {c['day']} (UTC). Проверка без денег."
+
+
+def trend_message(event, account, c, r, today):
     if event == "buy":
         p = account["position"]
-        text = f"🟢 КУПИТЬ BTC/USDC\nЦена закрытия: {usd(p['price'])}\nАварийный стоп: {usd(p['stop'])} (−15%)"
+        text = f"🟢 {TREND}: КУПИТЬ BTC/USDC\nЦена закрытия: {usd(p['price'])}\nАварийный стоп: {usd(p['stop'])} (−15%)"
     else:
         t = account["trades"][-1]
-        head = "🔴 ВЫЙТИ В USDC" if event == "sell" else "🛑 СРАБОТАЛ СТОП, позиция в USDC"
+        head = f"🔴 {TREND}: ВЫЙТИ В USDC" if event == "sell" else f"🛑 {TREND}: СРАБОТАЛ СТОП, позиция в USDC"
         text = f"{head}\nЦена: {usd(t['exit'])}\nСделка с {t['entry_day']}: {pct(t['net_pct'])} после комиссий"
-    late = (today - day).days - 1
-    if late > 0:
-        text += f"\n⚠️ Сигнал опоздал на {late} дн., цена могла уйти."
-    return f"{text}\n\n{describe(c, r)}\n\n{account_line(account, c['close'])}\nСвеча {c['day']} (UTC). Проверка без денег."
+    return f"{text}{late_note(c, today)}\n\n{describe(c, r)}\n\n{balance(strategy.equity(account, c['close']))}\n{footer(c)}"
 
 
-def status(title, account, c, r):
+def cross_message(account, closed, c, x, today):
+    p = account["position"]
+    text = f"{'🟢' if p['side'] > 0 else '🔴'} {CROSS}: ОТКРЫТЬ {SIDE[p['side']].upper()} BTC/USDC\nЦена закрытия: {usd(p['price'])}"
+    if closed:
+        text += f"\nСначала закрыть {SIDE[closed['side']]} с {closed['entry_day']}: {pct(closed['net_pct'])} после комиссий"
+    return (f"{text}{late_note(c, today)}\n\nEMA{cross.FAST} {usd(x['fast'])}, EMA{cross.SLOW} {usd(x['slow'])}\n"
+            f"{balance(cross.equity(account, c['close'], c['day']))}\n{footer(c)}")
+
+
+def trend_status(account, c, r):
     p = account["position"]
     where = (f"в BTC с {p['day']} по {usd(p['price'])}, стоп {usd(p['stop'])}, сейчас {pct((c['close'] / p['price'] - 1) * 100)}"
              if p else "в USDC, ждём сигнала")
-    return (f"{title}\nBTC: {usd(c['close'])}\nПозиция: {where}\n\n{describe(c, r)}\n\n"
-            f"{account_line(account, c['close'])}\nСвеча {c['day']} (UTC). Проверка без денег.")
+    return f"1️⃣ {TREND}\nПозиция: {where}\n{describe(c, r)}\n{balance(strategy.equity(account, c['close']))}"
+
+
+def cross_status(account, c, x):
+    p = account["position"]
+    where = (f"{SIDE[p['side']]} с {p['day']} по {usd(p['price'])}, сейчас {pct(p['side'] * (c['close'] / p['price'] - 1) * 100)}"
+             if p else f"нет, ждём пересечения (на графике сейчас {SIDE[x['side']]})")
+    return (f"2️⃣ {CROSS}, лонг и шорт\nПозиция: {where}\nEMA{cross.FAST} {usd(x['fast'])}, EMA{cross.SLOW} {usd(x['slow'])}\n"
+            f"{balance(cross.equity(account, c['close'], c['day']))}")
+
+
+def status(title, state, c, r, x):
+    return (f"{title}\nBTC: {usd(c['close'])}\n\n{trend_status(state['account'], c, r)}\n\n"
+            f"{cross_status(state['cross'], c, x)}\n\n{footer(c)}")
+
+
+def new_state(candles):
+    return {"started": candles[-1]["day"], "last_day": candles[-2]["day"], "account": strategy.new_account()}
 
 
 def advance(state, candles, today):
-    """Process every finished day the account has not seen. Returns the messages to send."""
-    out = []
-    first = state is None
-    if first:
-        state = {"started": candles[-1]["day"], "last_day": candles[-2]["day"], "account": strategy.new_account()}
+    """Process every finished day the accounts have not seen. Returns the messages to send."""
+    out, hello = [], None
+    if state is None:
+        state, hello = new_state(candles), "👋 Бот запущен. Напишу при смене позиции и по понедельникам."
+    if "cross" not in state:  # an account that started before the second system existed
+        state["cross"] = cross.new_account()
+        hello = hello or f"➕ Добавлен второй учебный счёт: {CROSS}, лонг и шорт"
     if candles[0]["day"] > state["last_day"]:
         raise ValueError("the bot was off for longer than the candle history")
     for i, c in enumerate(candles):
         if c["day"] <= state["last_day"]:
             continue
-        r = strategy.rules(candles[:i + 1])
-        events = strategy.step(state["account"], c, strategy.wants_long(r))
+        r, x = strategy.rules(candles[:i + 1]), cross.signal(candles[:i + 1])
+        for e in strategy.step(state["account"], c, strategy.wants_long(r)):
+            out.append(trend_message(e, state["account"], c, r, today))
+        closed, opened = cross.step(state["cross"], c, x)
+        if opened:
+            out.append(cross_message(state["cross"], closed, c, x, today))
         state["last_day"] = c["day"]
-        if first:
-            out.append(status("👋 Бот запущен. Напишу при смене позиции и по понедельникам.", state["account"], c, r))
-        for e in events:
-            out.append(message(e, state["account"], c, r, today))
-        if not first and not events and dt.date.fromisoformat(c["day"]).weekday() == 6:
-            out.append(status("📅 Итоги недели, позиция без изменений", state["account"], c, r))
+        sunday = dt.date.fromisoformat(c["day"]).weekday() == 6
+        if hello or sunday:
+            out.append(status(hello or "📅 Итоги недели", state, c, r, x))
+            hello = None
     return state, out
 
 
@@ -163,8 +202,8 @@ def main(args):
     today = dt.datetime.now(dt.timezone.utc).date()
     if args == ["--dry-run"]:
         candles = finished_candles(today)
-        r = strategy.rules(candles)
-        return print(status("Пробный запуск", strategy.new_account(), candles[-1], r))
+        state = {**new_state(candles), "cross": cross.new_account()}
+        return print(status("Пробный запуск", state, candles[-1], strategy.rules(candles), cross.signal(candles)))
     if not (os.environ.get("TELEGRAM_BOT_TOKEN") and os.environ.get("TELEGRAM_CHAT_ID")):
         return print("Telegram is not set up yet, nothing to do")
     path = Path(args[0])
