@@ -13,7 +13,7 @@ A personal, noise-free charting page: candles, chosen indicators, a local watchl
 - Indicators: volume, SMA (2), EMA, Bollinger Bands, RSI, Stochastic, MACD; periods in ⚙.
 - Custom indicators (ƒx): JavaScript scripts that draw lines, histograms and buy/sell arrows, with signal statistics compared to any bar. Statistics on history, not trading advice.
 - 1 to 5 screens of the same ticker, each with its own timeframe, indicators and scale (triple-screen style). Click a screen to select it; the toolbar edits the selected screen.
-- Strategies on the chart (ƒx menu): the rules of the Telegram bot with a green/red background, LONG/SHORT labels and a table with the current state and the result on the loaded history after fees. A label with "?" means the candle has not closed yet.
+- Strategies on the chart (ƒx menu): the rules of the Telegram bot with a green/red background, LONG/SHORT labels and a table with the current state and the result on the loaded history after fees. A label with "?" means the candle has not closed yet. On the chart: the eye hides and shows the strategy, the gear opens the settings (every length, filter, stop, position size, cost and color), the cross removes it. Settings are kept per screen in the browser; "Bot settings" brings the defaults back. They never change the Telegram bot.
 - 16-hour candles for crypto, built from 8-hour ones and counted like in the bot.
 - Indicator panes move up and down with the ▲▼ buttons on each pane.
 - Timeframe, indicators and number of screens are picked from dropdown menus.

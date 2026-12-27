@@ -159,16 +159,29 @@ aside h2 button{margin-left:auto;background:none;border:0;color:var(--mute);curs
 aside h2 button:hover{color:var(--ink)}
 #tdUse{font-size:11px;color:var(--mute);padding:10px 12px;border-top:1px solid var(--line);margin-top:6px}
 #tdUse.dn{color:var(--down)}
-.stp{position:absolute;right:76px;top:6px;z-index:3;pointer-events:none;background:#0d1014e6;border:1px solid var(--line);border-radius:6px;overflow:hidden;font-size:12px;font-variant-numeric:tabular-nums}
+.stp{position:absolute;right:calc(var(--psw,70px) + 6px);top:6px;z-index:3;pointer-events:none;background:#0d1014e6;border:1px solid var(--line);border-radius:6px;overflow:hidden;font-size:12px;font-variant-numeric:tabular-nums}
 .stp[hidden]{display:none}
-.stp table{border-collapse:collapse}
-.stp th,.stp td{padding:3px 8px;text-align:left;font-weight:400}
-.stp th{font-weight:600}
-.stp td{border-top:1px solid var(--line);color:var(--mute)}
-.stp td+td,.stp th+th{text-align:right;color:var(--ink)}
+.sth{display:flex;align-items:center;white-space:nowrap}
+.sth b{font-weight:600;padding:0 8px;margin-right:auto}
+.sth span{font-weight:600;padding:5px 8px}
+.sth button{pointer-events:auto;background:none;border:0;border-left:1px solid var(--line);color:var(--mute);cursor:pointer;min-width:28px;height:28px;padding:0 6px;font-size:13px}
+.sth button:hover{color:var(--ink);background:var(--line)}
+.sth button[data-st=eye]{filter:grayscale(1)}
+.sth button.off{opacity:.4}
+.stp table{border-collapse:collapse;width:100%}
+.stp td{padding:3px 8px;text-align:left;border-top:1px solid var(--line);color:var(--mute)}
+.stp td+td{text-align:right;color:var(--ink)}
 .stp td.up{color:var(--up)}.stp td.dn{color:var(--down)}
 .stp .n{max-width:230px;font-size:11px;line-height:1.35}
-.stp th.bl{background:var(--up);color:#06201c}.stp th.bs{background:var(--down);color:#fff}.stp th.bn{background:var(--line)}
+.stp .bl{background:var(--cl);color:#06201c}.stp .bs{background:var(--cs);color:#fff}.stp .bn{background:var(--line)}
+#sdlg{color-scheme:dark;width:min(440px,94vw)}
+#st_f{max-height:min(62svh,620px);overflow:auto;margin:0 -8px;padding:0 8px}
+#sdlg fieldset{border:0;border-top:1px solid var(--line);margin:0 0 6px;padding:6px 0 0}
+#sdlg legend{font-size:12px;font-weight:600;color:var(--ink);padding:0 8px 0 0}
+#sdlg select{background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:6px;padding:7px 6px;font:inherit;font-size:16px;width:100%}
+#sdlg label{grid-template-columns:minmax(0,1fr) 150px}
+#sdlg input[type=checkbox]{width:20px;height:20px;justify-self:end;accent-color:var(--acc)}
+#sdlg input[type=color]{width:52px;height:30px;padding:2px;justify-self:end;cursor:pointer}
 body.lgmin .scr .stp .more{display:none}
 #screens:not(.n1) .stp .more{display:none}
 #screens:not(.n1) .stp{top:auto;bottom:34px;left:6px;right:auto}
@@ -208,7 +221,8 @@ body:not(.drawmode) .dl .hitf{pointer-events:all;cursor:move}
 .dsel .sw.on{border-color:#fff}
 .dsel i{width:1px;height:20px;flex:none;background:var(--line);margin:0 4px}
 @media(max-width:760px){
-  .stp{top:auto;bottom:34px;left:6px;right:auto;font-size:11px}
+  .scr .stp{top:auto;bottom:62px;left:6px;right:auto;font-size:12px}
+  .sth button{min-width:36px;height:34px;font-size:15px}
   .scr .stp .more{display:none}
   #dtb{position:static;flex-direction:row;width:auto;overflow-x:auto;overflow-y:hidden;border-right:0;border-bottom:1px solid var(--line);padding:4px 8px}
   #dtb hr{width:1px;height:22px;border:0;border-left:1px solid var(--line);margin:0 4px}
@@ -245,6 +259,14 @@ body:not(.drawmode) .dl .hitf{pointer-events:all;cursor:move}
     <label>Stochastic (%K, smooth, %D)<input id="s_stoch" placeholder="14,3,3"></label>
     <label>MACD (fast, slow, signal)<input id="s_macd" placeholder="12,26,9"></label>
     <div class="btns"><button class="btn g" value="cancel">Cancel</button><button class="btn" value="ok" id="s_ok">Save</button></div>
+  </form>
+</dialog>
+<dialog id="sdlg">
+  <form id="stf">
+    <h3 id="st_t"></h3>
+    <div id="st_f"></div>
+    <p>These settings change only the chart. The Telegram bot keeps its own rules.</p>
+    <div class="btns"><button class="btn g l" type="button" id="st_r">Bot settings</button><button class="btn g" type="button" id="st_c">Cancel</button><button class="btn">Apply</button></div>
   </form>
 </dialog>
 <dialog id="cdlg">
@@ -324,7 +346,7 @@ if (!Array.isArray(S.scr)){ /* migrate single-chart settings */
 S.cu = S.cu.map(({id,name,code})=>({id,name,code}));
 S.scr.forEach(c=>{ if(!c.logs) c.logs = c.log ? {main:true} : {}; delete c.log; });
 S.n = Math.min(MAXN, Math.max(1, +S.n||1));
-const save = () => { ['sym','wl','p','cu','n','lgmin','wlhide'].forEach(k=>store.set(k,S[k])); store.set('scr',S.scr.map(c=>({tf:c.tf, ind:c.ind, order:c.order||[], logs:c.logs||{}}))); };
+const save = () => { ['sym','wl','p','cu','n','lgmin','wlhide'].forEach(k=>store.set(k,S[k])); store.set('scr',S.scr.map(c=>({tf:c.tf, ind:c.ind, order:c.order||[], logs:c.logs||{}, sp:c.sp||{}, sth:!!c.sth}))); };
 function ensureScreens(){ while(S.scr.length<S.n){ const d=DEF_SCR[S.scr.length]||DEF_SCR[0]; S.scr.push({tf:d.tf, ind:Object.assign({},d.ind), order:[], logs:{}}); } }
 ensureScreens();
 
@@ -501,56 +523,109 @@ function sigStats(B, sig, hold, dir){
   return {total, n:rs.length, avg:rs.reduce((a,b)=>a+b,0)/rs.length, med, win:rs.filter(x=>x*dir>0).length/rs.length*100,
     base:base.reduce((a,b)=>a+b,0)/base.length, bwin:base.filter(x=>x*dir>0).length/base.length*100};
 }
-/* ---------- strategies: the same rules as the Telegram bot in signals/ (strategy.py and cross.py) ---------- */
-const COST=0.0025+0.0002, BORROW=0.0156; /* per side: Bybit EU fee and assumed slippage; a year for borrowed BTC */
+/* ---------- strategies: with default settings the same rules as the Telegram bot in signals/ (strategy.py and cross.py) ---------- */
+const PAIRS=['1x2','1x3','1x4','2x3','2x4','3x4'].map(p=>[p,'EMA'+p[0]+' × EMA'+p[2]]);
+/* field: [key, label, default, min, max, step] | [key, label, true/false] | [key, label, default, [[value, text]…]] | [key, label, '#color'] */
+const MONEY=[['fee','Fee per side, %',0.25,0,5,0.01],['slip','Slippage per side, %',0.02,0,5,0.01],['bL','Borrowing USDC, % a year',5.51,0,100,0.01]];
+const LOOK=[['bg','Background',true],['bgo','Background strength, %',17,1,60,1],['lab','Signal labels',true],['tab','Table',true],['cL','Long color','#26a69a'],['cS','Short color','#ef5350']];
 const STRATS={
-  'st:cross':{name:'EMA15 × EMA50, long and short', warm:150, accounts:{'1D':2,'16H':3}, run:runCross},
-  'st:trend':{name:'Trend 2 of 3, long only', warm:250, accounts:{'1D':1}, run:runTrend}
+  'st:cross':{menu:'EMA cross, long and short', accounts:{'1D':2,'16H':3}, run:runCross, title:P=>`EMA${P['e'+P.inp[0]]} × EMA${P['e'+P.inp[2]]}`,
+    warm:P=>3*Math.max(...[P.inp[0],P.inp[2],P.out[0],P.out[2]].map(k=>P['e'+k])),
+    groups:[
+      ['EMA lengths',[['e1','EMA 1',15,1,1000,1],['e2','EMA 2',50,1,1000,1],['e3','EMA 3',100,1,1000,1],['e4','EMA 4',200,1,1000,1]]],
+      ['Crosses',[['inp','Entry pair','1x2',PAIRS],['out','Exit pair','1x2',PAIRS]]],
+      ['Position',[['kL','Long, % of the account',100,0,300,5],['kS','Short, % of the account',50,0,300,5]]],
+      ['ADX filter',[['adx','Enter only when ADX is above the level',false],['adxN','ADX length',14,1,200,1],['adxT','ADX level',20,1,100,0.5]]],
+      ['MACD filter',[['mac','Long only when MACD is above 0, short below 0',false],['mf','MACD fast',12,1,500,1],['ms','MACD slow',23,1,500,1]]],
+      ['Stop',[['stop','Stop type','none',[['none','No stop'],['pct','Percent from entry'],['atr','ATR'],['ext','High / low of N candles']]],['stP','Percent',15,0.1,90,0.5],['atrN','ATR length',14,1,200,1],['atrK','ATR multiplier',1.8,0.1,20,0.1],['extN','N candles',15,1,500,1]]],
+      ['Costs',MONEY.concat([['bS','Borrowing BTC, % a year',1.56,0,100,0.01]])],
+      ['Look',LOOK.concat([['blk','Signals blocked by a filter',true],['stL','Stop line',true],['l1','EMA 1 line',true],['c1','EMA 1 color','#f5c542'],['l2','EMA 2 line',true],['c2','EMA 2 color','#4c8dff'],['l3','EMA 3 line',false],['c3','EMA 3 color','#ff8fab'],['l4','EMA 4 line',false],['c4','EMA 4 color','#c77dff']])]]},
+  'st:trend':{menu:'Trend 2 of 3, long only', accounts:{'1D':1}, run:runTrend, title:P=>`Trend ${P.need} of 3`, warm:P=>Math.round(2.5*Math.max(P.n1,P.n2,P.n3,P.bi,P.bo)),
+    groups:[
+      ['Rules',[['n1','Close above SMA',100,1,1000,1],['n2','Fast EMA',20,1,1000,1],['n3','Slow EMA',100,1,1000,1],['bi','Breakout: high of N candles',50,1,500,1],['bo','Breakout ends: low of N candles',25,1,500,1],['need','Rules needed for a long',2,1,3,1]]],
+      ['Position',[['kL','Long, % of the account',100,0,300,5],['stP','Stop, % below entry (0 = none)',15,0,90,0.5]]],
+      ['Costs',MONEY],
+      ['Look',LOOK.filter(f=>f[0]!=='cS').concat([['stL','Stop line',true],['l1','SMA line',true],['c1','SMA color','#c77dff'],['l2','Fast EMA line',true],['c2','Fast EMA color','#f5c542'],['l3','Slow EMA line',true],['c3','Slow EMA color','#4c8dff']])]]}
 };
 const stratKey = ind => Object.keys(STRATS).find(k=>ind[k]);
+const stFields = key => STRATS[key].groups.flatMap(g=>g[1].map(f=>[g[0],...f]));
+function stClean(f, v){ /* f without the group name */
+  const d=f[2];
+  if (typeof d==='boolean') return typeof v==='boolean'?v:d;
+  if (Array.isArray(f[3])) return f[3].some(o=>o[0]===v)?v:d;
+  if (typeof d==='string') return /^#[0-9a-f]{6}$/i.test(v)?v:d;
+  const x=v===''||v==null?NaN:+v; if (!isFinite(x)) return d;
+  const y=Math.min(f[4],Math.max(f[3],x)); return f[5]===1?Math.round(y):y;
+}
+const stParams = (key, own) => Object.fromEntries(stFields(key).map(([,...f])=>[f[0], own&&f[0] in own ? stClean(f,own[f[0]]) : f[2]]));
+const stIsBot = (key, P) => stFields(key).every(([g,...f])=>g==='Look'||P[f[0]]===f[2]);
 const secs = t => typeof t==='string' ? Date.parse(t+'T00:00:00Z')/1000 : t;
 function emaFrom1(v,n){ const k=2/(n+1); let e=v[0]; return v.map((x,i)=>i?(e+=k*(x-e)):e); } /* seeded with the first value, as in the bot */
+const trueRange = B => B.map((b,i)=>i?Math.max(b.high,B[i-1].close)-Math.min(b.low,B[i-1].close):b.high-b.low);
+function wilder(v,n){ let e=v[0]; return v.map((x,i)=>i?(e+=(x-e)/n):e); }
+function adx(B,n){
+  const up=B.map((b,i)=>i?b.high-B[i-1].high:0), dn=B.map((b,i)=>i?B[i-1].low-b.low:0), tr=wilder(trueRange(B),n);
+  const p=wilder(up.map((x,i)=>x>dn[i]&&x>0?x:0),n), m=wilder(dn.map((x,i)=>x>up[i]&&x>0?x:0),n);
+  return wilder(p.map((x,i)=>{ const a=x/tr[i]||0, b=m[i]/tr[i]||0; return a+b?100*Math.abs(a-b)/(a+b):0; }),n);
+}
 function closedBars(B, tf){ /* a signal counts only when its candle has closed */
   if (!B.length) return 0;
   const t=secs(B[B.length-1].time), d=new Date(t*1000);
   const end = tf==='1M' ? Date.UTC(d.getUTCFullYear(), d.getUTCMonth()+1, 1)/1000 : t+{'15m':900,'1H':3600,'4H':14400,'16H':57600,'1D':86400,'1W':604800}[tf];
   return end*1000<=Date.now() ? B.length : B.length-1;
 }
-/* Both return: state per bar (1 long, -1 short, 0 in USDC), marks [{i,text,dir}], trades [{net}], value (account, start = 1), dd, lines */
-function runCross(B, warm){
-  const C=B.map(b=>b.close), f=emaFrom1(C,15), s=emaFrom1(C,50), state=B.map((_,i)=>i<warm?null:f[i]>s[i]?1:-1);
-  const size={'1':1,'-1':0.5}, marks=[], trades=[]; let cash=1, p=null, top=1, dd=0;
-  const worth=i=>p ? p.base+p.stake*(p.side*(C[i]/p.price-1)-(p.side<0?BORROW*(secs(B[i].time)-p.t)/86400/365.25:0)) : cash;
-  for (let i=warm+1;i<B.length;i++){
-    if (state[i]!==state[i-1]){
-      if (p){ const v=worth(i)-p.stake*C[i]/p.price*COST; trades.push({net:v/p.paid-1}); cash=v; }
-      const side=state[i], k=size[side];
-      p={side, i, price:C[i], t:secs(B[i].time), paid:cash, base:cash*(1-k*COST), stake:cash*k*(1-COST)};
-      marks.push({i, text:side>0?'LONG':'SHORT', dir:side});
-    }
-    const v=worth(i); top=Math.max(top,v); dd=Math.min(dd,v/top-1);
-  }
-  return {state, marks, trades, open:p, value:B.length?worth(B.length-1):1, dd, lines:[[f,'--sma1','EMA15'],[s,'--ema','EMA50']], info:'Long: whole account. Short: half of it. No stop.'};
+/* Paper account: a position is sized once, at entry; fees on both sides; interest on what is borrowed */
+class Paper {
+  constructor(P){ this.cost=(P.fee+P.slip)/100; this.bL=P.bL/100; this.bS=(P.bS||0)/100; this.size={'1':P.kL/100,'-1':(P.kS||0)/100}; this.cash=1; this.p=null; this.trades=[]; this.top=1; this.dd=0; }
+  worth(b, price){ const p=this.p; if (!p) return this.cash;
+    const rate=p.side<0?this.bS:p.k>1?this.bL*(p.k-1)/p.k:0;
+    return Math.max(0, p.base+p.stake*(p.side*(price/p.price-1)-rate*(secs(b.time)-p.t)/86400/365.25)); }
+  close(b, price){ const p=this.p, v=Math.max(0, this.worth(b,price)-p.stake*price/p.price*this.cost); this.trades.push({net:v/p.paid-1}); this.cash=v; this.p=null; }
+  open(i, b, side, stop){ const k=this.size[side], price=b.close; if (!k || this.cash<=0) return false;
+    this.p={side, i, k, price, stop, t:secs(b.time), paid:this.cash, base:this.cash*(1-k*this.cost), stake:this.cash*k*(1-this.cost)}; this.cash=0; return true; }
+  hit(b){ const p=this.p; return p && p.stop!=null && (p.side>0 ? b.low<=p.stop : b.high>=p.stop) ? (p.side>0?Math.min(b.open,p.stop):Math.max(b.open,p.stop)) : null; }
+  mark(b){ const v=this.worth(b,b.close); this.top=Math.max(this.top,v); this.dd=Math.min(this.dd,v/this.top-1); this.value=v; }
 }
-function runTrend(B, warm){
-  const C=B.map(b=>b.close), m=sma(C,100), f=emaFrom1(C,20), s=emaFrom1(C,100), marks=[], trades=[], state=[], ok=[];
-  let br=false, cash=1, p=null, wait=false, top=1, dd=0;
-  for (let i=0;i<B.length;i++){
-    if (i>=50){ let lo=Infinity, hi=-Infinity; for(let j=i-50;j<i;j++){ hi=Math.max(hi,B[j].high); if(j>=i-25) lo=Math.min(lo,B[j].low); } if (C[i]<lo) br=false; else if (C[i]>hi) br=true; }
-    ok.push([m[i]!=null&&C[i]>m[i], f[i]>s[i], br]);
-    if (i<warm){ state.push(null); continue; }
-    const want=ok[i].filter(Boolean).length>=2, leave=(x,text)=>{ cash=p.units*x*(1-COST); trades.push({net:cash/p.paid-1}); p=null; marks.push({i, text, dir:-1}); };
-    if (p && B[i].low<=p.stop){ leave(Math.min(B[i].open,p.stop),'STOP'); wait=true; }
-    if (!want){ wait=false; if (p) leave(C[i],'EXIT'); }
-    else if (!p && !wait){ p={side:1, i, price:C[i], stop:C[i]*0.85, paid:cash, units:cash*(1-COST)/C[i]}; marks.push({i, text:'LONG', dir:1}); }
-    state.push(p?1:0);
-    const v=p?p.units*C[i]:cash; top=Math.max(top,v); dd=Math.min(dd,v/top-1);
+/* Both return: state per candle (1 long, -1 short, 0 no position), marks [{i,text,dir}], the paper account, lines [[data, name, on, color]], stop line */
+function runCross(B, P, warm){
+  const C=B.map(b=>b.close), E=[1,2,3,4].map(k=>emaFrom1(C,P['e'+k])), A=new Paper(P), state=[], marks=[], stops=[], n=B.length;
+  const sign=pair=>{ const a=E[pair[0]-1], b=E[pair[2]-1]; return C.map((_,i)=>Math.sign(a[i]-b[i])); }, en=sign(P.inp), ex=sign(P.out);
+  const X=adx(B,P.adxN), f=emaFrom1(C,P.mf), g=emaFrom1(C,P.ms), atr=P.stop==='atr'?wilder(trueRange(B),P.atrN):null;
+  const level=(i,d)=>P.stop==='pct'?C[i]*(1-d*P.stP/100):P.stop==='atr'?C[i]-d*P.atrK*atr[i]:P.stop==='ext'?(w=>d>0?Math.min(...w.map(b=>b.low)):Math.max(...w.map(b=>b.high)))(B.slice(Math.max(0,i-P.extN+1),i+1)):null;
+  const ok=(i,d)=>(!P.adx||X[i]>P.adxT)&&(!P.mac||(f[i]-g[i])*d>0);
+  let side=0; /* the state of the rules; with size 0 it is not traded */
+  for (let i=0;i<n;i++){
+    if (i<=warm){ state.push(null); stops.push(null); continue; }
+    const b=B[i], x=A.hit(b), d=en[i], was=side;
+    if (x!=null){ A.close(b,x); side=0; marks.push({i, text:'STOP', dir:-was}); }
+    const enter = d && d!==en[i-1] && en[i-1] && d!==side, go = enter && ok(i,d);
+    if (side && ex[i]===-side && ex[i-1]!==-side){ if (A.p) A.close(b,b.close); if (!go) marks.push({i, text:'EXIT', dir:-side}); side=0; }
+    if (go){ if (A.p) A.close(b,b.close); side=d; if (A.open(i,b,d,level(i,d))) marks.push({i, text:d>0?'LONG':'SHORT', dir:d}); else if (was) marks.push({i, text:'EXIT', dir:-was}); if (!A.p) side=0; }
+    else if (enter) marks.push({i, blocked:true, dir:d});
+    A.mark(b); state.push(side); stops.push(A.p?A.p.stop:null);
   }
-  return {state, marks, trades, open:p, ok, value:p?p.units*C[C.length-1]:cash, dd, lines:[[m,'--sma2','SMA100'],[f,'--sma1','EMA20'],[s,'--ema','EMA100']], info:'Long when 2 of 3 hold, otherwise in USDC. Emergency stop −15%.'};
+  return {state, marks, A, stops, rows:[['adx','ADX '+P.adxN,X],['mac','MACD '+P.mf+', '+P.ms,C.map((_,i)=>f[i]-g[i])]].filter(r=>P[r[0]]).map(r=>[r[1],r[2]]),
+    lines:E.map((v,k)=>[v,'EMA'+P['e'+(k+1)],P['l'+(k+1)],P['c'+(k+1)],[P.inp[0],P.inp[2],P.out[0],P.out[2]].includes(String(k+1))])};
+}
+function runTrend(B, P, warm){
+  const C=B.map(b=>b.close), m=sma(C,P.n1), f=emaFrom1(C,P.n2), s=emaFrom1(C,P.n3), A=new Paper(P), marks=[], state=[], ok=[], stops=[], from=Math.max(P.bi,P.bo);
+  let br=false, wait=false;
+  for (let i=0;i<B.length;i++){
+    const b=B[i];
+    if (i>=from){ let lo=Infinity, hi=-Infinity; for(let j=i-from;j<i;j++){ if(j>=i-P.bi) hi=Math.max(hi,B[j].high); if(j>=i-P.bo) lo=Math.min(lo,B[j].low); } if (C[i]<lo) br=false; else if (C[i]>hi) br=true; }
+    ok.push([m[i]!=null&&C[i]>m[i], f[i]>s[i], br]);
+    if (i<warm){ state.push(null); stops.push(null); continue; }
+    const want=ok[i].filter(Boolean).length>=P.need, x=A.hit(b);
+    if (x!=null){ A.close(b,x); marks.push({i, text:'STOP', dir:-1}); wait=true; }
+    if (!want){ wait=false; if (A.p){ A.close(b,b.close); marks.push({i, text:'EXIT', dir:-1}); } }
+    else if (!A.p && !wait && A.open(i,b,1,P.stP?C[i]*(1-P.stP/100):null)) marks.push({i, text:'LONG', dir:1});
+    A.mark(b); state.push(A.p?1:0); stops.push(A.p?A.p.stop:null);
+  }
+  return {state, marks, A, stops, rows:[], ok, okN:['Close above SMA'+P.n1,'EMA'+P.n2+' above EMA'+P.n3,P.bi+'-bar breakout'], lines:[[m,'SMA'+P.n1,P.l1,P.c1],[f,'EMA'+P.n2,P.l2,P.c2],[s,'EMA'+P.n3,P.l3,P.c3]]};
 }
 /* Trend background and LONG / SHORT labels, drawn inside the chart so that they follow zoom and scroll */
 class StratLayer {
-  constructor(){ this.d=null; const v=(z,f)=>({zOrder:()=>z, renderer:()=>({draw:t=>{ if(this.d) t.useMediaCoordinateSpace(o=>f.call(this,o.context,o.mediaSize)); }})}); this.v=[v('bottom',this.bands), v('top',this.labels)]; }
+  constructor(){ this.d=null; const v=(z,f)=>({zOrder:()=>z, renderer:()=>({draw:t=>{ if(this.d) t.useMediaCoordinateSpace(o=>f.call(this,o.context,o.mediaSize)); }})}); this.v=[v('bottom',this.bands), v('top',this.stops), v('top',this.labels)]; }
   attached(p){ this.p=p; }
   detached(){ this.p=null; }
   paneViews(){ return this.v; }
@@ -558,23 +633,36 @@ class StratLayer {
   set(d){ this.d=d; if (this.p) this.p.requestUpdate(); }
   range(){ const r=this.p.chart.timeScale().getVisibleLogicalRange(), n=this.d.bars.length; return r&&n ? [Math.max(0,Math.floor(r.from)-1), Math.min(n-1,Math.ceil(r.to)+1)] : [0,-1]; }
   bands(c, size){
-    const ts=this.p.chart.timeScale(), half=ts.options().barSpacing/2, [a,b]=this.range(), st=this.d.state;
+    const ts=this.p.chart.timeScale(), half=ts.options().barSpacing/2, [a,b]=this.range(), st=this.d.state, P=this.d.P; if (!P.bg) return;
     for (let i=a;i<=b;){
       let j=i; while (j<b && st[j+1]===st[i]) j++;
-      if (st[i]){ const x=ts.logicalToCoordinate(i)-half; c.fillStyle=(st[i]>0?css('--up'):css('--down'))+'2b'; c.fillRect(x,0,ts.logicalToCoordinate(j)+half-x,size.height); }
+      if (st[i]){ const x=ts.logicalToCoordinate(i)-half; c.fillStyle=(st[i]>0?P.cL:P.cS)+Math.round(P.bgo*2.55).toString(16).padStart(2,'0'); c.fillRect(x,0,ts.logicalToCoordinate(j)+half-x,size.height); }
       i=j+1;
     }
   }
+  stops(c){
+    const ts=this.p.chart.timeScale(), half=ts.options().barSpacing/2, [a,b]=this.range(), st=this.d.stops; if (!this.d.P.stL) return;
+    c.strokeStyle='#ff9f43'; c.lineWidth=1; c.setLineDash([4,3]);
+    for (let i=a;i<=b && i<st.length;){
+      let j=i; while (j<b && st[j+1]===st[i]) j++;
+      const y=st[i]==null?null:this.p.series.priceToCoordinate(st[i]);
+      if (y!=null){ c.beginPath(); c.moveTo(ts.logicalToCoordinate(i)-half,y); c.lineTo(ts.logicalToCoordinate(j)+half,y); c.stroke(); }
+      i=j+1;
+    }
+    c.setLineDash([]);
+  }
   labels(c){
-    const ts=this.p.chart.timeScale(), [a,b]=this.range();
+    const ts=this.p.chart.timeScale(), [a,b]=this.range(), P=this.d.P; if (!P.lab) return;
     c.font='600 11px system-ui,-apple-system,"Segoe UI",Roboto,sans-serif'; c.textAlign='center'; c.textBaseline='middle';
     for (const m of this.d.marks){
       if (m.i<a||m.i>b) continue;
       const bar=this.d.bars[m.i], up=m.dir>0, x=ts.logicalToCoordinate(m.i), y0=this.p.series.priceToCoordinate(up?bar.low:bar.high); if (x==null||y0==null) continue;
-      const col=css(up?'--up':'--down'), s=up?1:-1, y=y0+s*5, w=c.measureText(m.text).width+12, h=18, top=up?y+5:y-5-h;
+      const out=/^(EXIT|STOP)/.test(m.text||''), col=out?'#66727f':up?P.cL:P.cS, s=up?1:-1, y=y0+s*5;
+      if (m.blocked){ if (P.blk){ c.beginPath(); c.moveTo(x,y); c.lineTo(x-5,y+s*8); c.lineTo(x+5,y+s*8); c.closePath(); c.strokeStyle=col; c.lineWidth=1.5; c.stroke(); } continue; }
+      const w=c.measureText(m.text).width+12, h=18, top=up?y+5:y-5-h;
       c.beginPath(); c.moveTo(x,y); c.lineTo(x-5,y+s*6); c.lineTo(x+5,y+s*6); c.closePath();
       c.roundRect(x-w/2,top,w,h,3);
-      if (m.live){ c.fillStyle=css('--panel'); c.fill(); c.strokeStyle=col; c.lineWidth=1; c.stroke(); c.fillStyle=col; } else { c.fillStyle=col; c.fill(); c.fillStyle=up?'#06201c':'#fff'; }
+      if (m.live){ c.fillStyle=css('--panel'); c.fill(); c.strokeStyle=col; c.lineWidth=1; c.stroke(); c.fillStyle=col; } else { c.fillStyle=col; c.fill(); c.fillStyle=up&&!out?'#06201c':'#fff'; }
       c.fillText(m.text,x,top+h/2+0.5);
     }
   }
@@ -630,7 +718,7 @@ class Screen {
     if (ind.sma2) ser.sma2 = chart.addSeries(LW.LineSeries, line(css('--sma2')));
     if (ind.ema) ser.ema = chart.addSeries(LW.LineSeries, line(css('--ema')));
     this.sl=null; this.sline=[];
-    if (st){ this.sl=new StratLayer(); ser.c.attachPrimitive(this.sl); this.sline=STRATS[st].run([],0).lines.map(l=>chart.addSeries(LW.LineSeries, line(css(l[1])))); }
+    if (st){ this.sl=new StratLayer(); ser.c.attachPrimitive(this.sl); this.sline=[0,1,2,3].slice(0,st==='st:cross'?4:3).map(()=>chart.addSeries(LW.LineSeries, line('#888'))); }
     const lvl = (s,v)=>s.createPriceLine({price:v,color:'#4a5562',lineStyle:2,lineWidth:1,axisLabelVisible:false});
     const osc = {priceFormat:{type:'price',precision:1,minMove:0.1}};
     const mk = {
@@ -680,6 +768,7 @@ class Screen {
     const box=this.q('.pls'); if (!this.chart){ box.innerHTML=''; return; }
     const m=this.paneKeys(), keys=this.orderedKeys(), top=this.el.getBoundingClientRect().top, L=this.cfg.logs||{};
     let psw=0; try{ psw=this.chart.priceScale('right').width(); }catch(e){}
+    if (psw) this.q('.stp').style.setProperty('--psw', psw+'px');
     const lg=(k,el)=>{ const r=el.getBoundingClientRect(); if (r.height<46) return ''; const ok=k==='main'||this.canLog(k);
       return `<button class="lgb${ok&&L[k]?' on':''}" data-lg="${esc(k)}" style="top:${r.bottom-top-24}px;right:${psw+6}px" title="${ok?'Logarithmic scale':'Log scale needs positive values'}"${ok?'':' disabled'}>log</button>`; };
     const mainEl=this.ser.c.getPane().getHTMLElement();
@@ -710,26 +799,34 @@ class Screen {
     this.legend(-1);
   }
   renderStrat(){
-    const box=this.q('.stp'), key=stratKey(this.cfg.ind); box.hidden=!key||!this.bars.length; if (box.hidden) return;
-    const T=STRATS[key], tf=this.cfg.tf, all=this.bars, n=closedBars(all,tf), r=T.run(all.slice(0,n),T.warm), live=n<all.length?T.run(all,T.warm):null, i=n-1;
-    const state=r.state.slice(), marks=r.marks.slice();
-    if (live){ state.push(state[i]); live.marks.filter(m=>m.i===n).forEach(m=>marks.push(Object.assign({live:true},m,{text:m.text+'?'}))); }
-    this.sl.set({bars:all, state, marks});
-    (live||r).lines.forEach((l,k)=>this.sline[k].setData(pts(all,l[0].map((x,j)=>j<T.warm?null:x))));
-    const day=t=>new Date(secs(t)*1000).toISOString().slice(0,10), row=(a,b,c)=>`<tr><td>${a}</td><td class="${c||''}">${b}</td></tr>`, last=all[all.length-1].close;
-    if (n<=T.warm){ box.innerHTML=`<table>${row(esc(T.name),'not enough history')}</table>`; return; }
-    const s=state[i], word=s>0?'LONG':s<0?'SHORT':'IN USDC', acc=S.sym==='BTCUSDC'&&T.accounts[tf], mk=r.marks[r.marks.length-1], won=r.trades.filter(t=>t.net>0).length, p1=x=>(x>=0?'+':'−')+Math.abs(x*100).toFixed(1)+'%';
-    let h=`<tr><th>${esc(T.name.split(',')[0])}</th><th class="${s>0?'bl':s<0?'bs':'bn'}">${word}</th></tr>`;
+    const box=this.q('.stp'), key=stratKey(this.cfg.ind); this.srows=''; box.hidden=!key||!this.bars.length; if (box.hidden) return;
+    const T=STRATS[key], tf=this.cfg.tf, all=this.bars, n=closedBars(all,tf), i=n-1, P=stParams(key,(this.cfg.sp||{})[key]), off=!!this.cfg.sth, need=T.warm(P), warm=Math.min(need,all.length>>1);
+    const btn=(d,t,x,c)=>`<button type="button" data-st="${d}" title="${t}" aria-label="${t}"${c?` class="${c}"`:''}>${x}</button>`, name=esc(T.title(P));
+    const head=(cls,word)=>`<div class="sth"><b>${name}</b>${word?`<span class="${cls}">${word}</span>`:''}${btn('eye',off?'Show on the chart':'Hide from the chart','👁',off?'off':'')}${btn('set','Settings','⚙')}${btn('del','Remove from the chart','✕')}</div>`;
+    const clear=()=>{ this.sl.set(null); this.sline.forEach(x=>x.setData([])); };
+    if (off||n<=warm+1){ clear(); box.innerHTML=head('bn',off?'':'NOT ENOUGH HISTORY'); return; }
+    const r=T.run(all.slice(0,n),P,warm), live=n<all.length?T.run(all,P,warm):null, state=r.state.slice(), marks=r.marks.slice(), A=r.A;
+    if (live){ state.push(state[i]); live.marks.filter(m=>m.i===n).forEach(m=>marks.push(m.blocked?m:Object.assign({live:true},m,{text:m.text+'?'}))); }
+    this.sl.set({bars:all, state, marks, P, stops:r.stops});
+    (live||r).lines.forEach((l,k)=>{ this.sline[k].applyOptions({color:l[3]}); this.sline[k].setData(l[2]?pts(all,l[0].map((x,j)=>j<warm?null:x)):[]); });
+    const day=t=>new Date(secs(t)*1000).toISOString().slice(0,10), row=(a,b,c)=>`<tr><td>${a}</td><td class="${c||''}">${b}</td></tr>`, last=all[all.length-1].close, sg=x=>x>=0?'up':'dn';
+    const s=state[i], word=s>0?'LONG':s<0?'SHORT':'IN USDC', acc=S.sym==='BTCUSDC'&&T.accounts[tf], real=r.marks.filter(m=>!m.blocked), mk=real[real.length-1], won=A.trades.filter(t=>t.net>0).length, p1=x=>(x>=0?'+':'−')+Math.abs(x*100).toFixed(1)+'%';
     let m='';
-    if (mk) m+=row('Since', `${day(all[mk.i].time)} at ${fmt(all[mk.i].close)}`)+(s?row('Price since', p1(last/all[mk.i].close-1), s*(last-all[mk.i].close)>=0?'up':'dn'):'');
-    if (r.ok) m+=['Close above SMA100','EMA20 above EMA100','50-bar breakout'].map((x,k)=>row(x, r.ok[i][k]?'yes':'no', r.ok[i][k]?'up':'dn')).join('');
-    else m+=r.lines.map(l=>row(l[2], fmt(l[0][i]))).join('');
-    if (r.open&&r.open.stop) m+=row('Stop', fmt(r.open.stop));
+    if (mk) m+=row('Since', `${day(all[mk.i].time)} at ${fmt(all[mk.i].close)}`)+(s?row('Price since', p1(last/all[mk.i].close-1), sg(s*(last-all[mk.i].close))):'');
+    if (r.ok) m+=r.okN.map((x,k)=>row(x, r.ok[i][k]?'yes':'no', r.ok[i][k]?'up':'dn')).join('');
+    else m+=r.lines.filter(l=>l[2]||l[4]).map(l=>row(l[1], fmt(l[0][i]))).join('');
+    m+=r.rows.map(x=>row(x[0], x[1][i].toFixed(1))).join('');
+    if (A.p&&A.p.stop!=null) m+=row('Stop', fmt(A.p.stop));
     const f=marks.find(x=>x.live); if (f) m+=row('At this candle’s close', f.text, f.dir>0?'up':'dn');
-    if (r.marks.length) m+=row(`Test from ${day(all[r.marks[0].i].time)}`, `${r.trades.length} closed, ${r.trades.length?Math.round(won/r.trades.length*100):0}% won`)
-      +row('Result after fees', p1(r.value-1), r.value>=1?'up':'dn')+row('Worst drawdown', p1(r.dd));
-    m+=`<tr><td colspan="2" class="n">${acc?'Same rules as paper account '+acc:'Not a paper account: those run on BTCUSDC, '+Object.keys(T.accounts).join(' and ')}<br>${r.info}</td></tr>`;
-    box.innerHTML=`<table>${h}<tbody class="more">${m}</tbody></table>`;
+    if (real.length) m+=row(`Test from ${day(all[real[0].i].time)}`, `${A.trades.length} closed${A.trades.length?`, ${Math.round(won/A.trades.length*100)}% won`:''}`)
+      +row('Result after fees', p1(A.value-1), sg(A.value-1))+row('Worst drawdown', p1(A.dd));
+    const note=[stIsBot(key,P) ? (acc?'Same rules as paper account '+acc:'Bot rules, but its paper accounts run on BTCUSDC '+Object.keys(T.accounts).join(' and ')) : 'Your own settings. The Telegram bot keeps its rules.'];
+    if (warm<need) note.push('Little history for averages this long: values at the start are rough.');
+    m+=`<tr><td colspan="2" class="n">${note.join('<br>')}</td></tr>`;
+    this.srows=`<table>${m}</table>`;
+    box.innerHTML=head(s>0?'bl':s<0?'bs':'bn',word)+(P.tab?`<div class="more">${this.srows}</div>`:'');
+    if (!P.tab) this.srows='';
+    box.style.setProperty('--cl',P.cL); box.style.setProperty('--cs',P.cS);
   }
   renderCustom(){
     const chart=this.chart, bars=this.bars, up=css('--up'), dn=css('--down'), marks=[]; this.cres={};
@@ -762,7 +859,7 @@ class Screen {
     if (added) this.layoutPanes();
   }
   forgetCustom(id){ const o=this.cser[id]; if(o){ o.list.forEach(x=>this.chart.removeSeries(x)); delete this.cser[id]; } }
-  showStats(){ const b=this.q('.stp'); $('stats').innerHTML = this.statsHTML()+(b.hidden?'':`<div class="stp">${b.innerHTML}</div>`); } /* below the chart on phones */
+  showStats(){ $('stats').innerHTML = this.statsHTML()+(this.srows&&!this.q('.stp').hidden?`<div class="stp">${this.srows}</div>`:''); } /* below the chart on phones */
   statsHTML(){
     let h='';
     for (const c of S.cu){ const r=this.cres[c.id]; if(!r) continue;
@@ -844,6 +941,10 @@ $('screens').addEventListener('click', e => {
   if (e.target.closest('[data-lgt]')){ S.lgmin=!S.lgmin; save(); applyChrome(); screens.forEach(x=>x.legend(-1)); return; }
   const lg=e.target.closest('[data-lg]'); if (lg){ const scr=screens.find(s=>s.el.contains(lg)); scr.toggleLog(lg.dataset.lg); return; }
   const mv=e.target.closest('[data-mv]'); if (mv){ const scr=screens.find(s=>s.el.contains(mv)); scr.move(mv.dataset.mv, +mv.dataset.d); return; }
+  const sb=e.target.closest('[data-st]'); if (sb){ const scr=screens.find(x=>x.el.contains(sb)), k=stratKey(scr.cfg.ind), d=sb.dataset.st; if (!k) return;
+    if (d==='set'){ openStrat(scr,k); return; }
+    if (d==='eye') scr.cfg.sth=!scr.cfg.sth; else delete scr.cfg.ind[k];
+    save(); syncUI(); if (d==='del') scr.rebuild(); else { scr.renderStrat(); scr.legend(-1); } return; }
   if (e.target.closest('[data-key]')) openSettings();
 });
 
@@ -897,7 +998,7 @@ function syncUI(){
   $('tfMenu').innerHTML=TF_GROUPS.map(([g,l])=>`<h4>${g}</h4>`+l.map(t=>mi(`data-tf="${t}"`, t===c.tf, TF_NAME[t], t)).join('')).join('');
   const n=Object.keys(c.ind).filter(k=>c.ind[k]).length;
   $('indBtn').innerHTML='<span class="fx">ƒx</span> Indicators'+(n?` <span style="color:var(--mute)">${n}</span>`:'');
-  $('indMenu').innerHTML='<h4>Strategies (same rules as the Telegram bot)</h4>'+Object.keys(STRATS).map(k=>mi(`data-i="${k}"`, !!c.ind[k], esc(STRATS[k].name))).join('')
+  $('indMenu').innerHTML='<h4>Strategies</h4>'+Object.keys(STRATS).map(k=>mi(`data-i="${k}"`, !!c.ind[k], esc(STRATS[k].menu))).join('')
     +'<h4>On the price chart</h4>'+OVERLAYS.map(k=>mi(`data-i="${k}"`, !!c.ind[k], esc(indLabel(k)))).join('')
     +'<h4>In a separate pane</h4>'+OSC.map(k=>mi(`data-i="${k}"`, !!c.ind[k], esc(indLabel(k)))).join('')
     +'<h4>Custom</h4>'+(S.cu.map(x=>mi(`data-i="cu:${esc(x.id)}"`, !!c.ind['cu:'+x.id], esc(x.name))).join('')||'<div class="mi" style="color:var(--mute);cursor:default"><span class="ck"></span>None yet</div>')
@@ -912,7 +1013,7 @@ $('indMenu').onclick = e => {
   if (e.target.closest('[data-edit]')){ closeMenus(); openCustom(); return; }
   if (e.target.closest('[data-params]')){ closeMenus(); openSettings(); return; }
   const b=e.target.closest('[data-i]'); const s=act(); if(!b||!s) return; const k=b.dataset.i;
-  if (STRATS[k]) Object.keys(STRATS).forEach(x=>{ if (x!==k) delete s.cfg.ind[x]; }); /* one strategy per screen */
+  if (STRATS[k]) Object.keys(STRATS).forEach(x=>{ if (x!==k) delete s.cfg.ind[x]; }), s.cfg.sth=false; /* one strategy per screen */
   s.cfg.ind[k]=!s.cfg.ind[k]; if(!s.cfg.ind[k]) delete s.cfg.ind[k]; save(); syncUI(); s.rebuild(); };
 $('f').onsubmit = e => { e.preventDefault(); const s=norm($('q').value); if(s){ S.sym=s; renderWL(); loadAll(); $('q').blur(); } };
 $('star').onclick = () => { if (S.wl.includes(S.sym)) S.wl=S.wl.filter(s=>s!==S.sym); else { S.wl.push(S.sym); if (isCrypto(S.sym)) quotesCrypto(); else quotesStocks(false,[S.sym]); } save(); renderWL(); syncUI(); };
@@ -922,6 +1023,23 @@ function openSettings(){
   $('dlg').showModal();
 }
 $('gear').onclick = openSettings;
+/* strategy settings: stored per screen, only what differs from the bot */
+let stFor=null;
+function stForm(key, P){
+  $('st_f').innerHTML=STRATS[key].groups.map(([g,fs])=>`<fieldset><legend>${g}</legend>`+fs.map(f=>{ const id='sp_'+f[0], v=P[f[0]], d=f[2];
+    const el = typeof d==='boolean' ? `<input type="checkbox" id="${id}"${v?' checked':''}>`
+      : Array.isArray(f[3]) ? `<select id="${id}">${f[3].map(o=>`<option value="${o[0]}"${o[0]===v?' selected':''}>${o[1]}</option>`).join('')}</select>`
+      : typeof d==='string' ? `<input type="color" id="${id}" value="${v}">` : `<input type="number" inputmode="decimal" id="${id}" value="${v}" min="${f[3]}" max="${f[4]}" step="${f[5]===1?1:'any'}">`;
+    return `<label>${f[1]}${el}</label>`; }).join('')+'</fieldset>').join('');
+}
+function openStrat(scr, key){ stFor={scr,key}; const P=stParams(key,(scr.cfg.sp||{})[key]); $('st_t').textContent=STRATS[key].menu+' · '+scr.cfg.tf; stForm(key,P); $('sdlg').showModal(); $('st_f').scrollTop=0; }
+$('st_c').onclick = () => $('sdlg').close();
+$('st_r').onclick = () => stForm(stFor.key, stParams(stFor.key));
+$('stf').onsubmit = e => {
+  e.preventDefault(); const {scr,key}=stFor, own={};
+  stFields(key).forEach(([,...f])=>{ const el=$('sp_'+f[0]), v=stClean(f, el.type==='checkbox'?el.checked:el.value); if (v!==f[2]) own[f[0]]=v; });
+  scr.cfg.sp=Object.assign({},scr.cfg.sp,{[key]:own}); scr.cfg.sth=false; save(); $('sdlg').close(); scr.renderStrat(); scr.legend(-1);
+};
 function applyChrome(){ document.body.classList.toggle('lgmin', !!S.lgmin); document.body.classList.toggle('wlhide', !!S.wlhide); $('wlBtn').classList.toggle('on', !S.wlhide); }
 $('wlBtn').onclick = () => { S.wlhide=!S.wlhide; save(); applyChrome(); };
 $('wlRef').onclick = () => { quotesStocks(true); quotesCrypto(); };
