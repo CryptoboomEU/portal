@@ -1,4 +1,5 @@
-"""Runs after each 8-hour close: read finished candles, update the paper accounts, send Telegram messages on changes.
+"""Runs after each 8-hour close: read finished candles, update the paper accounts, send Telegram messages on changes,
+a summary on Mondays and a report after the last day of each month.
 
     bot.py STATE.json     normal run; needs TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID
     bot.py --dry-run      print today's status, send and save nothing
@@ -20,6 +21,7 @@ from pathlib import Path
 
 import cross
 import figures
+import report
 import strategy
 
 SYMBOL = "BTCUSDC"
@@ -250,6 +252,23 @@ def new_state(days, bars):
             "cross": new_cross(), "last_16h": bars[-1]["end"], "figures": cross.new_account(figures.START_CASH)}
 
 
+def month_report(state, days, bars):
+    try:
+        return report.text(state, days, bars, {1: TREND, **{n: CROSS[f] for n, f in enumerate(cross.FRAMES, 2)}, 4: FIGURES})
+    except Exception as e:  # a broken report must not hold back the signals
+        print("monthly report failed:", repr(e))
+        return "⚠️ Месячный отчёт не собрался, сигналы работают как обычно. Покажи это сообщение Claude."
+
+
+def live_price():
+    """Price at the moment of sending, only for the report: without it the signals still go out."""
+    try:
+        return float(json.loads(get(API.split("klines")[0] + f"ticker/price?symbol={SYMBOL}"))["price"])
+    except (OSError, ValueError, KeyError) as e:
+        print("no live price:", e)
+        return None
+
+
 def advance(state, days, bars, now):
     """Process every finished bar the accounts have not seen. Returns the messages to send."""
     out, hello = [], None
@@ -264,31 +283,51 @@ def advance(state, days, bars, now):
     if days[0]["day"] > state["last_day"] or bars[0]["end"] > state["last_16h"]:
         raise ValueError("the bot was off for longer than the candle history")
 
+    state.setdefault("signals", [])
+    if "month" not in state:
+        state["month"] = report.snapshot(state, next(c for c in days if c["day"] == state["last_day"]))
+
+    def note(n, c, price=None):
+        """For the monthly report: when a signal was sent. No price for a stop, which fills inside the day."""
+        state["signals"].append({"account": n, "end": c["end"], "sent": now.isoformat(), "price": price})
+
     def cross_step(frame, history, week):
         c, x, account = history[-1], cross.signal(history), state["cross"][frame]
         closed, opened = cross.step(account, c, x)
         if opened:
+            note(2 + cross.FRAMES.index(frame), c, c["close"])
             out.append(cross_message(frame, account, closed, c, x, week, now))
 
-    for i, b in enumerate(bars):
-        if b["end"] > state["last_16h"]:
-            cross_step("16h", bars[:i + 1], cross.weekly_side([d for d in days if d["end"] <= b["end"]]))
-            state["last_16h"] = b["end"]
-    for i, c in enumerate(days):
-        if c["day"] <= state["last_day"]:
-            continue
-        seen = days[:i + 1]
+    def bar_step(i):
+        b = bars[i]
+        cross_step("16h", bars[:i + 1], cross.weekly_side([d for d in days if d["end"] <= b["end"]]))
+        state["last_16h"] = b["end"]
+
+    def day_step(i):
+        c, seen = days[i], days[:i + 1]
         r, week = strategy.rules(seen), cross.weekly_side(seen)
         for e in strategy.step(state["account"], c, strategy.wants_long(r)):
+            note(1, c, None if e == "stop" else c["close"])
             out.append(trend_message(e, state["account"], c, r, now.date()))
         cross_step("24h", seen, week)
         s = figures.signal(seen)
         closed, opened = figures.step(state["figures"], c, s)
         if closed or opened:
+            note(4, c, c["close"] if opened else None)
             out.append(figures_message(state["figures"], closed, opened, c, s, now.date()))
         state["last_day"] = c["day"]
+        report.track(state, c)
         if dt.date.fromisoformat(c["day"]).weekday() == 6 and not hello:
             out.append(status("📅 Итоги недели", state, seen, bars, week))
+        if report.is_month_end(c["day"]):
+            out.append(month_report(state, seen, [b for b in bars if b["end"] <= c["end"]]))
+            state["month"] = report.snapshot(state, c)
+
+    # in order of time, so that the daily total never includes a later 16 h trade
+    new = [(b["end"], 0, bar_step, i) for i, b in enumerate(bars) if b["end"] > state["last_16h"]]
+    new += [(c["end"], 1, day_step, i) for i, c in enumerate(days) if c["day"] > state["last_day"]]
+    for _, _, step, i in sorted(new, key=lambda x: x[:2]):
+        step(i)
     if hello:
         out.append(LEGEND)
         out.append(status(hello, state, days, bars, cross.weekly_side(days)))
@@ -320,6 +359,11 @@ def main(args):
     if state and "cross" in state and "figures" in state and state["last_day"] >= (now.date() - dt.timedelta(1)).isoformat() and state["last_16h"] >= bar:
         return print("already done")
     state, texts = advance(state, *load(), now)
+    fresh = [s for s in state["signals"] if s["sent"] == now.isoformat() and s["price"]]
+    if fresh:
+        price = live_price()
+        for s in fresh:
+            s["live"] = price
     for t in texts:  # sent before saving: a failure means a repeat, never a lost signal
         sent = telegram("sendMessage", chat_id=os.environ["TELEGRAM_CHAT_ID"].strip(), text=t)
         if t == LEGEND:
