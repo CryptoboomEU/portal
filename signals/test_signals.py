@@ -8,10 +8,23 @@ import cross
 import strategy
 
 
+UTC = dt.timezone.utc
+
+
+def after(c, hours=0):
+    return dt.datetime.fromisoformat(c["end"]) + dt.timedelta(hours=hours)
+
+
+def split(days):
+    """8 h candles with the same closes as the days: flat inside a day."""
+    return [{**d, "end": (dt.datetime.fromisoformat(d["end"]) - dt.timedelta(hours=h)).isoformat()} for d in days for h in (16, 8, 0)]
+
+
 def series(closes, start="2024-01-01"):
     d0, out, prev = dt.date.fromisoformat(start), [], closes[0]
     for i, c in enumerate(closes):
-        out.append(dict(day=(d0 + dt.timedelta(i)).isoformat(), open=prev, high=max(prev, c) * 1.001, low=min(prev, c) * 0.999, close=c))
+        day = d0 + dt.timedelta(i)
+        out.append(dict(day=day.isoformat(), end=(dt.datetime.combine(day, dt.time(), UTC) + dt.timedelta(1)).isoformat(), open=prev, high=max(prev, c) * 1.001, low=min(prev, c) * 0.999, close=c))
         prev = c
     return out
 
@@ -62,25 +75,35 @@ class Account(unittest.TestCase):
 
 
 class Cross(unittest.TestCase):
-    def day(self, close, day):
-        return dict(day=day, open=close, high=close, low=close, close=close)
+    def bar(self, close, end):
+        return dict(end=end + "T00:00:00+00:00", close=close)
 
     def test_new_account_waits_for_a_cross(self):
         a = cross.new_account()
-        self.assertEqual(cross.step(a, self.day(100, "2026-01-01"), {"side": -1, "crossed": False}), (None, False))
+        self.assertEqual(cross.step(a, self.bar(100, "2026-01-01"), {"side": -1, "crossed": False}), (None, False))
         self.assertIsNone(a["position"])
 
-    def test_short_earns_on_a_fall_and_reverses_into_a_long(self):
-        a = cross.new_account()
-        cross.step(a, self.day(100, "2026-01-01"), {"side": -1, "crossed": True})
-        stake = strategy.START_CASH * (1 - 0.0027)
-        self.assertAlmostEqual(cross.equity(a, 80, "2026-01-01"), stake * 1.2)
-        closed, opened = cross.step(a, self.day(80, "2027-01-01"), {"side": 1, "crossed": True})
-        value = stake * (1.2 - 0.0156 * 365 / 365.25 - 0.8 * 0.0027)
+    def test_half_size_short_reverses_into_a_full_long(self):
+        a, cost = cross.new_account(), 0.0027
+        cross.step(a, self.bar(100, "2026-01-01"), {"side": -1, "crossed": True})
+        base, stake = cross.START_CASH * (1 - cost / 2), cross.START_CASH / 2 * (1 - cost)
+        self.assertAlmostEqual(cross.equity(a, 80, a["position"]["end"]), base + stake * 0.2)
+        closed, opened = cross.step(a, self.bar(80, "2027-01-01"), {"side": 1, "crossed": True})
+        value = base + stake * (0.2 - 0.0156 * 365 / 365.25 - 0.8 * cost)
         self.assertTrue(opened)
-        self.assertAlmostEqual(closed["net_pct"], (value / strategy.START_CASH - 1) * 100, 2)
-        self.assertEqual(a["position"]["side"], 1)
-        self.assertAlmostEqual(a["position"]["paid"], value)
+        self.assertAlmostEqual(closed["net_pct"], (value / cross.START_CASH - 1) * 100, 2)
+        self.assertAlmostEqual(a["position"]["stake"], value * (1 - cost))
+        self.assertAlmostEqual(cross.equity(a, 88, a["position"]["end"]), value * (1 - cost) * 1.1)
+
+    def test_16h_bars_close_every_16_hours_and_join_two_candles(self):
+        eights = split(series([100, 110, 90, 120, 130]))
+        bars = cross.bars_16h(eights)
+        ends = [dt.datetime.fromisoformat(b["end"]) for b in bars]
+        self.assertTrue(all(b - a == dt.timedelta(hours=16) for a, b in zip(ends, ends[1:])))
+        self.assertTrue(all(e.timestamp() % 57600 == 0 for e in ends))
+        i = next(i for i, e in enumerate(eights) if e["end"] == bars[-1]["end"])
+        self.assertEqual(bars[-1]["high"], max(eights[i]["high"], eights[i - 1]["high"]))
+        self.assertEqual((bars[-1]["open"], bars[-1]["close"]), (eights[i - 1]["open"], eights[i]["close"]))
 
     def test_weekly_side_uses_finished_weeks_only(self):
         c = series(UP)
@@ -91,35 +114,55 @@ class Cross(unittest.TestCase):
         self.assertEqual(cross.weekly_side(crash), 1)
         self.assertEqual(cross.weekly_side(series(DOWN)), -1)
 
-    def test_running_account_gets_the_second_one_and_keeps_its_own(self):
+    def test_running_account_gets_the_new_ones_and_keeps_its_own(self):
         c = series(DOWN)
-        old = {"started": c[-2]["day"], "last_day": c[-2]["day"], "account": {**strategy.new_account(), "cash": 3000.0}}
-        state, texts = bot.advance(old, c, dt.date.fromisoformat(c[-1]["day"]) + dt.timedelta(1))
+        old = {"started": c[-1]["day"], "last_day": c[-1]["day"], "account": {**strategy.new_account(), "cash": 3000.0}}
+        bars = cross.bars_16h(split(c))
+        state, texts = bot.advance(old, c, bars, after(c[-1], 9))
         self.assertEqual(state["account"]["cash"], 3000.0)
-        self.assertEqual(state["cross"]["cash"], strategy.START_CASH)
-        self.assertIn("Добавлен второй", texts[0])
+        self.assertEqual([state["cross"][f]["cash"] for f in cross.FRAMES], [cross.START_CASH] * 2)
+        self.assertEqual(len(texts), 1)
+        self.assertIn("Добавлены два", texts[0])
+        self.assertEqual(bot.advance(state, c, bars, after(c[-1], 9))[1], [])
 
 
 class Run(unittest.TestCase):
     def test_missed_days_are_caught_up_once_and_marked_late(self):
         c = series(DOWN + [DOWN[-1] + 4 * i for i in range(1, 80)])
-        state, texts = bot.advance(None, c[:450], dt.date.fromisoformat(c[450]["day"]))
+        bars = cross.bars_16h(split(c))
+        known = [b for b in bars if b["end"] <= c[449]["end"]]
+        state, texts = bot.advance(None, c[:450], known, after(c[449]))
         self.assertEqual(len(texts), 1)
-        last = dt.date.fromisoformat(c[-1]["day"]) + dt.timedelta(1)
-        state, texts = bot.advance(state, c, last)
+        state, texts = bot.advance(state, c, bars, after(c[-1]))
         buys = [t for t in texts if "КУПИТЬ" in t]
-        self.assertEqual(len([t for t in texts if "ОТКРЫТЬ ЛОНГ" in t]), 1)
         self.assertEqual(len(buys), 1)
         self.assertIn("опоздал", buys[0])
-        self.assertEqual(bot.advance(state, c, last)[1], [])
+        longs = [t for t in texts if "ОТКРЫТЬ ЛОНГ" in t]
+        self.assertEqual(sorted(t.split(":")[0] for t in longs), ["🟢 EMA15×50 на 16 ч", "🟢 EMA15×50 на 24 ч"])
+        self.assertTrue(all("опоздал" in t for t in longs))
+        self.assertEqual(bot.advance(state, c, bars, after(c[-1]))[1], [])
+
+    def test_16h_signal_arrives_between_daily_closes(self):
+        c = series(DOWN)
+        eights = split(c)
+        state, _ = bot.advance(None, c, cross.bars_16h(eights), after(c[-1]))
+        t0, more = dt.datetime.fromisoformat(c[-1]["end"]), []
+        for k in range(1, 7):
+            more.append({**eights[-1], "end": (t0 + dt.timedelta(hours=8 * k)).isoformat(), "close": 5000.0})
+        bars = [b for b in cross.bars_16h(eights + more[:2]) if b["end"] <= more[1]["end"]]
+        state, texts = bot.advance(state, c, bars, after(bars[-1]))
+        self.assertEqual(len(texts), 1)
+        self.assertIn("EMA15×50 на 16 ч: ОТКРЫТЬ ЛОНГ", texts[0])
+        self.assertNotIn("опоздал", texts[0])
+        self.assertIsNone(state["cross"]["24h"]["position"])
 
     def test_unfinished_candle_is_dropped_and_gaps_are_refused(self):
-        rows = lambda skip: str([[int(dt.datetime(2026, 1, d, tzinfo=dt.timezone.utc).timestamp() * 1000), "1", "1", "1", "1"]
+        rows = lambda skip: str([[int(dt.datetime(2026, 1, d, tzinfo=UTC).timestamp() * 1000), "1", "1", "1", "1"]
                                  for d in range(1, 6) if d != skip]).replace("'", '"').encode()
         with mock.patch.object(bot, "get", return_value=rows(None)):
-            self.assertEqual(bot.finished_candles(dt.date(2026, 1, 5))[-1]["day"], "2026-01-04")
+            self.assertEqual(bot.finished_candles(dt.datetime(2026, 1, 5, 23, tzinfo=UTC))[-1]["day"], "2026-01-04")
         with mock.patch.object(bot, "get", return_value=rows(3)), self.assertRaises(ValueError):
-            bot.finished_candles(dt.date(2026, 1, 6))
+            bot.finished_candles(dt.datetime(2026, 1, 6, tzinfo=UTC))
 
     def test_failed_delivery_keeps_the_old_state(self):
         import tempfile
@@ -127,7 +170,7 @@ class Run(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             p = Path(d) / "state.json"
             env = {"TELEGRAM_BOT_TOKEN": "x", "TELEGRAM_CHAT_ID": "1"}
-            with mock.patch.dict("os.environ", env), mock.patch.object(bot, "finished_candles", return_value=series(UP)), \
+            with mock.patch.dict("os.environ", env), mock.patch.object(bot, "finished_candles", side_effect=lambda now, i="1d", h=24: series(UP) if h == 24 else split(series(UP))), \
                     mock.patch.object(bot, "telegram", side_effect=SystemExit("refused")), self.assertRaises(SystemExit):
                 bot.main([str(p)])
             self.assertFalse(p.exists())
