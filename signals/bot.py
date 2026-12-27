@@ -1,4 +1,4 @@
-"""Daily run: read finished candles, update the paper account, send Telegram messages on changes.
+"""Runs after each 8-hour close: read finished candles, update the paper accounts, send Telegram messages on changes.
 
     bot.py STATE.json     normal run; needs TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID
     bot.py --dry-run      print today's status, send and save nothing
@@ -18,10 +18,11 @@ import urllib.request
 import zipfile
 from pathlib import Path
 
+import cross
 import strategy
 
 SYMBOL = "BTCUSDC"
-API = f"https://data-api.binance.vision/api/v3/klines?symbol={SYMBOL}&interval=1d&limit=1000"
+API = f"https://data-api.binance.vision/api/v3/klines?symbol={SYMBOL}&limit=1000&interval="
 ARCHIVE = "https://data.binance.vision/data/spot"
 
 
@@ -30,24 +31,25 @@ def get(url):
         return r.read()
 
 
-def candle(row):
+def candle(row, hours):
     ms = int(row[0])
     ms = ms // 1000 if ms > 10**14 else ms  # archives since 2025 use microseconds
-    day = dt.datetime.fromtimestamp(ms / 1000, dt.timezone.utc).date().isoformat()
-    return dict(day=day, open=float(row[1]), high=float(row[2]), low=float(row[3]), close=float(row[4]))
+    start = dt.datetime.fromtimestamp(ms / 1000, dt.timezone.utc)
+    return dict(day=start.date().isoformat(), end=(start + dt.timedelta(hours=hours)).isoformat(),
+                open=float(row[1]), high=float(row[2]), low=float(row[3]), close=float(row[4]))
 
 
-def from_archive(today):
+def from_archive(today, interval, hours):
     """Same candles from Binance's download site, which lags by some hours."""
     def rows(kind, stamp):
         try:
-            z = zipfile.ZipFile(io.BytesIO(get(f"{ARCHIVE}/{kind}/klines/{SYMBOL}/1d/{SYMBOL}-1d-{stamp}.zip")))
+            z = zipfile.ZipFile(io.BytesIO(get(f"{ARCHIVE}/{kind}/klines/{SYMBOL}/{interval}/{SYMBOL}-{interval}-{stamp}.zip")))
         except urllib.error.HTTPError as e:
             if e.code == 404:
                 return []
             raise
         text = io.TextIOWrapper(z.open(z.namelist()[0]))
-        return [candle(r) for r in csv.reader(text) if r and r[0].isdigit()]
+        return [candle(r, hours) for r in csv.reader(text) if r and r[0].isdigit()]
 
     out, month = [], dt.date(today.year - 2, today.month, 1)
     while month < today.replace(day=1):
@@ -62,18 +64,26 @@ def from_archive(today):
     return out
 
 
-def finished_candles(today):
+def finished_candles(now, interval="1d", hours=24):
     try:
-        out = [candle(r) for r in json.loads(get(API))]
+        out = [candle(r, hours) for r in json.loads(get(API + interval))]
     except (OSError, ValueError) as e:
         print("live API unavailable, using the archive:", e)
-        out = from_archive(today)
-    out = [c for c in out if c["day"] < today.isoformat()]
-    days = [dt.date.fromisoformat(c["day"]) for c in out]
-    gaps = [str(b) for a, b in zip(days, days[1:]) if (b - a).days != 1]
+        out = from_archive(now.date(), interval, hours)
+    ends = [dt.datetime.fromisoformat(c["end"]) for c in out]
+    out = [c for c, e in zip(out, ends) if e <= now]
+    gaps = [str(b) for a, b in zip(ends, ends[1:]) if b - a != dt.timedelta(hours=hours)]
     if gaps:
-        raise ValueError(f"missing days before {gaps}")
+        raise ValueError(f"missing {interval} candles before {gaps}")
     return out
+
+
+def pin(message_id):
+    """Keep the legend at the top of the chat. Not worth losing signals over, so a refusal is only printed."""
+    try:
+        telegram("pinChatMessage", chat_id=os.environ["TELEGRAM_CHAT_ID"].strip(), message_id=message_id, disable_notification=True)
+    except (SystemExit, OSError) as e:
+        print("legend not pinned:", e)
 
 
 def telegram(method, **params):
@@ -83,10 +93,6 @@ def telegram(method, **params):
         return json.loads(get(req))["result"]
     except urllib.error.HTTPError as e:  # the URL holds the token, so report only Telegram's own words
         raise SystemExit(f"Telegram refused {method}: {json.loads(e.read()).get('description')}") from None
-
-
-def usd(x):
-    return f"{x:,.0f}".replace(",", " ")
 
 
 def pct(x):
@@ -100,53 +106,149 @@ def describe(candle, r):
             f"{mark(r['breakout'])} Пробой максимума 50 дней в силе")
 
 
-def account_line(account, price):
-    return f"Учебный счёт: {usd(strategy.equity(account, price))} USDC (старт {usd(strategy.START_CASH)})"
+TREND = "Счёт 1 (тренд 2 из 3)"
+CROSS = {f: f"Счёт {n} (EMA{cross.FAST}×{cross.SLOW}, {f[:2]} ч)" for n, f in enumerate(cross.FRAMES, 2)}
+SIDE = {1: "лонг", -1: "шорт"}
 
 
-def message(event, account, c, r, today):
-    day = dt.date.fromisoformat(c["day"])
+def usd(x):
+    return f"{x:,.0f}".replace(",", " ")
+
+
+LEGEND = f"""📋 Легенда: какой счёт на каких настройках
+
+Счёт 1: тренд 2 из 3
+• График: 1 день, только лонг
+• В BTC, когда верны хотя бы 2 условия: цена выше SMA{strategy.SMA_LEN}; EMA{strategy.EMA_FAST} выше EMA{strategy.EMA_SLOW}; пробой максимума {strategy.BREAK_IN} дней (действует до закрытия ниже минимума {strategy.BREAK_OUT} дней)
+• Иначе в USDC. Аварийный стоп −{strategy.STOP:.0%}
+• Старт: {usd(strategy.START_CASH)} USDC
+
+""" + "\n\n".join(f"""Счёт {n}: EMA{cross.FAST}×{cross.SLOW} на {f[:2]} часах
+• Свеча: {f[:2]} ч, лонг и шорт
+• EMA{cross.FAST} пересекла EMA{cross.SLOW} вверх: лонг на весь счёт. Вниз: шорт на половину счёта
+• Стопа нет, выход по обратному пересечению
+• Старт: {usd(cross.START_CASH)} USDC""" for n, f in enumerate(cross.FRAMES, 2)) + """
+
+Недельный тренд EMA20×50 показан для справки и на сделки не влияет. Все счета учебные, без денег."""
+
+
+def balance(value, start=strategy.START_CASH):
+    return f"Учебный счёт: {usd(value)} USDC (старт {usd(start)})"
+
+
+def moment(end):
+    return dt.datetime.fromisoformat(end).strftime("%Y-%m-%d %H:%M")
+
+
+def late_note(c, today):
+    late = (today - dt.date.fromisoformat(c["day"])).days - 1
+    return f"\n⚠️ Сигнал опоздал на {late} дн., цена могла уйти." if late > 0 else ""
+
+
+def footer(c):
+    return f"Свеча {c['day']} (UTC). Проверка без денег."
+
+
+def trend_message(event, account, c, r, today):
     if event == "buy":
         p = account["position"]
-        text = f"🟢 КУПИТЬ BTC/USDC\nЦена закрытия: {usd(p['price'])}\nАварийный стоп: {usd(p['stop'])} (−15%)"
+        text = f"🟢 {TREND}: КУПИТЬ BTC/USDC\nЦена закрытия: {usd(p['price'])}\nАварийный стоп: {usd(p['stop'])} (−15%)"
     else:
         t = account["trades"][-1]
-        head = "🔴 ВЫЙТИ В USDC" if event == "sell" else "🛑 СРАБОТАЛ СТОП, позиция в USDC"
+        head = f"🔴 {TREND}: ВЫЙТИ В USDC" if event == "sell" else f"🛑 {TREND}: СРАБОТАЛ СТОП, позиция в USDC"
         text = f"{head}\nЦена: {usd(t['exit'])}\nСделка с {t['entry_day']}: {pct(t['net_pct'])} после комиссий"
-    late = (today - day).days - 1
-    if late > 0:
-        text += f"\n⚠️ Сигнал опоздал на {late} дн., цена могла уйти."
-    return f"{text}\n\n{describe(c, r)}\n\n{account_line(account, c['close'])}\nСвеча {c['day']} (UTC). Проверка без денег."
+    return f"{text}{late_note(c, today)}\n\n{describe(c, r)}\n\n{balance(strategy.equity(account, c['close']))}\n{footer(c)}"
 
 
-def status(title, account, c, r):
+def week_line(week, side):
+    trend = "вверх" if week > 0 else "вниз"
+    return f"Недельный тренд EMA20×50: {trend}, {f'за {SIDE[side]}' if week == side else f'против {SIDE[side]}а'}"
+
+
+def averages(x):
+    return f"EMA{cross.FAST} {usd(x['fast'])}, EMA{cross.SLOW} {usd(x['slow'])}"
+
+
+def cross_message(frame, account, closed, c, x, week, now):
+    p = account["position"]
+    size = "весь счёт" if cross.SIZE[p["side"]] == 1 else "половина счёта"
+    text = (f"{'🟢' if p['side'] > 0 else '🔴'} {CROSS[frame]}: ОТКРЫТЬ {SIDE[p['side']].upper()} BTC/USDC\n"
+            f"Цена закрытия: {usd(p['price'])}\nРазмер: {usd(p['stake'])} USDC ({size})")
+    if closed:
+        text += f"\nСначала закрыть {SIDE[closed['side']]} с {closed['entry_end'][:10]}: {pct(closed['net_pct'])} на счёт после комиссий"
+    late = int((now - dt.datetime.fromisoformat(c["end"])).total_seconds() // 3600)
+    if late >= 3:
+        text += f"\n⚠️ Сигнал опоздал на {late} ч, цена могла уйти."
+    return (f"{text}\n\n{averages(x)}\n{week_line(week, x['side'])}\n{balance(cross.equity(account, c['close'], c['end']), cross.START_CASH)}\n"
+            f"Свеча закрылась {moment(c['end'])} (UTC). Проверка без денег.")
+
+
+def trend_status(account, c, r):
     p = account["position"]
     where = (f"в BTC с {p['day']} по {usd(p['price'])}, стоп {usd(p['stop'])}, сейчас {pct((c['close'] / p['price'] - 1) * 100)}"
              if p else "в USDC, ждём сигнала")
-    return (f"{title}\nBTC: {usd(c['close'])}\nПозиция: {where}\n\n{describe(c, r)}\n\n"
-            f"{account_line(account, c['close'])}\nСвеча {c['day']} (UTC). Проверка без денег.")
+    return f"{TREND}\nПозиция: {where}\n{describe(c, r)}\n{balance(strategy.equity(account, c['close']))}"
 
 
-def advance(state, candles, today):
-    """Process every finished day the account has not seen. Returns the messages to send."""
-    out = []
-    first = state is None
-    if first:
-        state = {"started": candles[-1]["day"], "last_day": candles[-2]["day"], "account": strategy.new_account()}
-    if candles[0]["day"] > state["last_day"]:
+def cross_status(frame, account, c, x):
+    p = account["position"]
+    where = (f"{SIDE[p['side']]} с {p['end'][:10]} по {usd(p['price'])}, цена с тех пор {pct((c['close'] / p['price'] - 1) * 100)}"
+             if p else f"нет, ждём пересечения (на графике сейчас {SIDE[x['side']]})")
+    return f"{CROSS[frame]}\nПозиция: {where}\n{averages(x)}\n{balance(cross.equity(account, c['close'], c['end']), cross.START_CASH)}"
+
+
+def status(title, state, days, bars, week):
+    c, last = days[-1], {"24h": days, "16h": bars}
+    parts = [cross_status(f, state["cross"][f], last[f][-1], cross.signal(last[f])) for f in cross.FRAMES]
+    trend = "вверх" if week > 0 else "вниз"
+    return (f"{title}\nBTC: {usd(c['close'])}\n\n{trend_status(state['account'], c, strategy.rules(days))}\n\n"
+            + "\n\n".join(parts) + f"\n\nНедельный тренд EMA20×50: {trend}\n{footer(c)}")
+
+
+def new_cross():
+    return {f: cross.new_account() for f in cross.FRAMES}
+
+
+def new_state(days, bars):
+    return {"started": days[-1]["day"], "last_day": days[-2]["day"], "account": strategy.new_account(),
+            "cross": new_cross(), "last_16h": bars[-1]["end"]}
+
+
+def advance(state, days, bars, now):
+    """Process every finished bar the accounts have not seen. Returns the messages to send."""
+    out, hello = [], None
+    if state is None:
+        state, hello = new_state(days, bars), "👋 Бот запущен. Напишу при смене позиции и по понедельникам."
+    if "cross" not in state:  # an account that started before the second system existed
+        state.update(cross=new_cross(), last_16h=bars[-1]["end"])
+        hello = "➕ Добавлены счета 2 и 3"
+    if days[0]["day"] > state["last_day"] or bars[0]["end"] > state["last_16h"]:
         raise ValueError("the bot was off for longer than the candle history")
-    for i, c in enumerate(candles):
+
+    def cross_step(frame, history, week):
+        c, x, account = history[-1], cross.signal(history), state["cross"][frame]
+        closed, opened = cross.step(account, c, x)
+        if opened:
+            out.append(cross_message(frame, account, closed, c, x, week, now))
+
+    for i, b in enumerate(bars):
+        if b["end"] > state["last_16h"]:
+            cross_step("16h", bars[:i + 1], cross.weekly_side([d for d in days if d["end"] <= b["end"]]))
+            state["last_16h"] = b["end"]
+    for i, c in enumerate(days):
         if c["day"] <= state["last_day"]:
             continue
-        r = strategy.rules(candles[:i + 1])
-        events = strategy.step(state["account"], c, strategy.wants_long(r))
+        seen = days[:i + 1]
+        r, week = strategy.rules(seen), cross.weekly_side(seen)
+        for e in strategy.step(state["account"], c, strategy.wants_long(r)):
+            out.append(trend_message(e, state["account"], c, r, now.date()))
+        cross_step("24h", seen, week)
         state["last_day"] = c["day"]
-        if first:
-            out.append(status("👋 Бот запущен. Напишу при смене позиции и по понедельникам.", state["account"], c, r))
-        for e in events:
-            out.append(message(e, state["account"], c, r, today))
-        if not first and not events and dt.date.fromisoformat(c["day"]).weekday() == 6:
-            out.append(status("📅 Итоги недели, позиция без изменений", state["account"], c, r))
+        if dt.date.fromisoformat(c["day"]).weekday() == 6 and not hello:
+            out.append(status("📅 Итоги недели", state, seen, bars, week))
+    if hello:
+        out.append(LEGEND)
+        out.append(status(hello, state, days, bars, cross.weekly_side(days)))
     return state, out
 
 
@@ -160,27 +262,28 @@ def send_chat_ids():
 def main(args):
     if args == ["--chat-id"]:
         return send_chat_ids()
-    today = dt.datetime.now(dt.timezone.utc).date()
+    now = dt.datetime.now(dt.timezone.utc)
+    load = lambda: (finished_candles(now), cross.bars_16h(finished_candles(now, "8h", 8)))
     if args == ["--dry-run"]:
-        candles = finished_candles(today)
-        r = strategy.rules(candles)
-        return print(status("Пробный запуск", strategy.new_account(), candles[-1], r))
+        days, bars = load()
+        print(LEGEND, end="\n\n")
+        return print(status("Пробный запуск", new_state(days, bars), days, bars, cross.weekly_side(days)))
     if not (os.environ.get("TELEGRAM_BOT_TOKEN") and os.environ.get("TELEGRAM_CHAT_ID")):
         return print("Telegram is not set up yet, nothing to do")
     path = Path(args[0])
     state = json.loads(path.read_text()) if path.exists() else None
-    yesterday = (today - dt.timedelta(1)).isoformat()
-    if state and state["last_day"] >= yesterday:
-        return print("already done for", yesterday)
-    candles = finished_candles(today)
-    if state and candles[-1]["day"] <= state["last_day"]:
-        return print("no new candle yet")
-    state, texts = advance(state, candles, today)
+    seconds = int(now.timestamp()) // 57600 * 57600  # the last 16 h close
+    bar = dt.datetime.fromtimestamp(seconds, dt.timezone.utc).isoformat()
+    if state and "cross" in state and state["last_day"] >= (now.date() - dt.timedelta(1)).isoformat() and state["last_16h"] >= bar:
+        return print("already done")
+    state, texts = advance(state, *load(), now)
     for t in texts:  # sent before saving: a failure means a repeat, never a lost signal
-        telegram("sendMessage", chat_id=os.environ["TELEGRAM_CHAT_ID"].strip(), text=t)
+        sent = telegram("sendMessage", chat_id=os.environ["TELEGRAM_CHAT_ID"].strip(), text=t)
+        if t == LEGEND:
+            pin(sent["message_id"])
         time.sleep(1)
     path.write_text(json.dumps(state, indent=1))
-    print("processed up to", state["last_day"], "messages:", len(texts))
+    print("processed up to", state["last_day"], "and", state["last_16h"], "messages:", len(texts))
 
 
 if __name__ == "__main__":
