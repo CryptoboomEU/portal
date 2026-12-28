@@ -1,6 +1,6 @@
 {
  "started": "2026-12-26",
- "last_day": "2026-12-26",
+ "last_day": "2026-12-27",
  "account": {
   "cash": 2700.0,
   "position": null,
@@ -24,5 +24,49 @@
   "cash": 2700.0,
   "position": null,
   "trades": []
- }
+ },
+ "signals": [],
+ "month": {
+  "after": "2026-12-26",
+  "last_16h": "2026-12-27T16:00:00+00:00",
+  "btc": 49312.29,
+  "values": {
+   "1": 2700.0,
+   "2": 1350.0,
+   "3": 1350.0,
+   "4": 2700.0
+  },
+  "accounts": {
+   "1": {
+    "cash": 2700.0,
+    "position": null,
+    "wait": false,
+    "trades": []
+   },
+   "2": {
+    "cash": 1350.0,
+    "position": null,
+    "trades": []
+   },
+   "3": {
+    "cash": 1350.0,
+    "position": null,
+    "trades": []
+   },
+   "4": {
+    "cash": 2700.0,
+    "position": null,
+    "trades": []
+   }
+  },
+  "signals": 0,
+  "trades": {
+   "1": 0,
+   "2": 0,
+   "3": 0,
+   "4": 0
+  }
+ },
+ "peak": 8100.0,
+ "worst": 0.0
 }
