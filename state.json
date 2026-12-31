@@ -1,6 +1,6 @@
 {
  "started": "2026-12-26",
- "last_day": "2026-12-29",
+ "last_day": "2026-12-30",
  "account": {
   "cash": 2700.0,
   "position": null,
@@ -19,7 +19,7 @@
    "trades": []
   }
  },
- "last_16h": "2026-12-30T08:00:00+00:00",
+ "last_16h": "2026-12-31T00:00:00+00:00",
  "figures": {
   "cash": 2700.0,
   "position": null,
